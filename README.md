@@ -1,0 +1,194 @@
+# DocuMind AI: Offline Document Intelligence System
+
+[![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)](https://python.org)
+[![PyTorch](https://img.shields.io/badge/PyTorch-2.2+-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org)
+[![Streamlit](https://img.shields.io/badge/Streamlit-1.35+-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Ollama](https://img.shields.io/badge/Ollama-Local%20LLM-000000?logo=ollama)](https://ollama.ai)
+
+An end-to-end, **fully offline** document intelligence system powered by RoBERTa classification, rule-based entity extraction, and RAG-powered Q&A — all running on your local machine with zero cloud dependencies.
+
+---
+
+## ✨ Features
+
+| Feature | Description |
+|---------|-------------|
+| **Document Classification** | Fine-tuned RoBERTa model classifies documents into **15 categories** (invoice, resume, memo, etc.) |
+| **Entity Extraction** | Automated extraction of dates, monetary amounts, emails, phones, and document-specific entities |
+| **RAG-Powered Q&A** | Ask natural language questions about uploaded documents using FAISS vector search + Ollama LLM |
+| **REST API** | FastAPI backend for programmatic access to all pipeline features |
+| **100% Offline** | Runs entirely on local hardware — no cloud dependencies, full data privacy |
+
+---
+
+## 🏗️ Architecture
+
+```
+                    ┌──────────────────────┐
+                    │   Streamlit Web UI   │
+                    │   (4 tabs)           │
+                    └──────────┬───────────┘
+                               │
+                    ┌──────────▼───────────┐
+                    │   Document Parser    │
+                    │   PDF · EML · DOCX   │
+                    │   Images (OCR)       │
+                    └──────────┬───────────┘
+                               │
+              ┌────────────────┼────────────────┐
+              │                │                │
+     ┌────────▼──────┐  ┌─────▼──────┐  ┌──────▼────────┐
+     │  Classifier   │  │  Entity    │  │  RAG Pipeline │
+     │  (RoBERTa)    │  │  Extractor │  │  FAISS + LLM  │
+     └───────────────┘  └────────────┘  └───────────────┘
+```
+
+---
+
+## 🛠️ Tech Stack
+
+| Component | Technology |
+|-----------|------------|
+| Classification | RoBERTa (`roberta-base`) fine-tuned |
+| Embeddings | `sentence-transformers/all-MiniLM-L6-v2` |
+| Vector Store | FAISS (CPU) |
+| LLM | Qwen2:1.5b via Ollama |
+| Web UI | Streamlit |
+| REST API | FastAPI |
+| OCR | Tesseract |
+
+---
+
+## 🚀 Quick Start
+
+### Prerequisites
+
+- Python 3.10+
+- [Tesseract OCR](https://github.com/tesseract-ocr/tesseract)
+- [Ollama](https://ollama.ai/download)
+
+### Installation
+
+```bash
+# Clone the repository
+git clone https://github.com/YOUR_USERNAME/DocuMind-AI.git
+cd DocuMind-AI
+
+# Install Tesseract (macOS)
+brew install tesseract
+
+# Create virtual environment
+python3 -m venv venv
+source venv/bin/activate
+
+# Install dependencies
+pip install -r requirements.txt
+
+# Pull the LLM model for Q&A
+ollama pull qwen2:1.5b
+```
+
+### Train the Classifier (One-Time)
+
+> **Note**: Add your dataset images to the `DATASETS/` folder first (15 category subfolders).
+
+```bash
+python train/train_classifier.py
+```
+
+Expected duration: ~2–3 hours on CPU for 1,575 images.
+
+### Run the Application
+
+```bash
+# Terminal 1: Start Ollama
+ollama serve
+
+# Terminal 2: Run the Streamlit app
+source venv/bin/activate
+streamlit run app/app.py
+```
+
+- **Streamlit UI**: http://localhost:8501
+- **FastAPI docs**: http://localhost:8000/docs (optional — run `uvicorn api.api:app --port 8000`)
+
+---
+
+## 📂 Project Structure
+
+```
+DocuMind-AI/
+├── app/app.py                # Streamlit web application (4 tabs)
+├── api/api.py                # FastAPI REST backend
+├── pipeline/
+│   ├── parser.py             # PDF, EML, DOCX, image parsing + OCR
+│   ├── classifier.py         # RoBERTa document classification
+│   ├── extractor.py          # Rule-based entity extraction
+│   └── rag.py                # RAG pipeline (FAISS + Ollama)
+├── train/train_classifier.py # Model training script
+├── models/classifier/        # Saved model files (after training)
+├── DATASETS/                 # Training data (user-provided)
+├── test_samples/             # Test PDFs organized by category
+├── config.yaml               # Configuration
+└── requirements.txt          # Python dependencies
+```
+
+---
+
+## ⚙️ Configuration
+
+Edit `config.yaml` to customize:
+
+- Tesseract OCR path
+- Model parameters (max token length, batch size)
+- RAG settings (chunk size, top-K, LLM model)
+- Training hyperparameters (epochs, learning rate, train/val split)
+
+---
+
+## 🌐 REST API
+
+Start the FastAPI backend for programmatic access:
+
+```bash
+uvicorn api.api:app --host 0.0.0.0 --port 8000
+```
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/health` | GET | Health check |
+| `/api/classify` | POST | Classify uploaded file |
+| `/api/classify-text` | POST | Classify raw text |
+| `/api/extract` | POST | Extract entities from file |
+| `/api/extract-text` | POST | Extract entities from text |
+| `/api/ask` | POST | Q&A over text |
+
+---
+
+
+
+## 📊 Performance
+
+| Metric | Value |
+|--------|-------|
+| Classification Accuracy | ~76% (15 categories) |
+| Entity Extraction | Sub-second |
+| Q&A Response Time | 2–10 seconds |
+| Hardware | Intel i5 CPU, 8GB RAM (no GPU needed) |
+
+---
+
+## 🔮 Future Enhancements
+
+- [ ] AI-powered document summarization
+- [ ] Batch processing for bulk document analysis
+- [ ] GPU-accelerated training for higher accuracy
+- [ ] Multi-language document support
+- [ ] Docker containerization
+
+---
+
+## 📄 License
+
+This project is licensed under the [MIT License](LICENSE).

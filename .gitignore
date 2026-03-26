@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.egg-info/
+*.egg
+dist/
+build/
+*.so
+
+# Virtual Environment
+venv/
+.env
+.venv
+
+# OS Files
+.DS_Store
+.DS_Store?
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Project Artifacts (generated, not tracked)
+models/classifier/
+DATASETS/
+test_results.csv
+*.log
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Gemini
+.gemini/

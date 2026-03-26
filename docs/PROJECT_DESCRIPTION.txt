@@ -1,0 +1,484 @@
+================================================================================
+                        DocuMind AI - Project Description
+          Offline Document Intelligence System with AI-Powered Analysis
+================================================================================
+
+
+1. INTRODUCTION
+================================================================================
+
+DocuMind AI is an offline, privacy-focused document intelligence system that
+leverages modern Natural Language Processing (NLP) and Machine Learning (ML)
+techniques to automatically analyze, classify, and extract information from
+documents. The system provides three core capabilities:
+
+  1. Document Classification - Automatically categorizing documents into 15
+     predefined types using a fine-tuned RoBERTa transformer model.
+
+  2. Entity Extraction - Identifying and extracting key information such as
+     dates, monetary amounts, email addresses, phone numbers, and
+     document-specific entities using rule-based pattern matching.
+
+  3. Question & Answering (Q&A) - Enabling users to ask natural language
+     questions about uploaded documents using a Retrieval-Augmented Generation
+     (RAG) pipeline powered by FAISS vector search and a local LLM via Ollama.
+
+The entire system runs locally on the user's machine without sending any data
+to external servers, making it suitable for handling sensitive or confidential
+documents.
+
+
+2. PROBLEM STATEMENT
+================================================================================
+
+Organizations deal with large volumes of documents in various formats — invoices,
+emails, resumes, memos, reports, and more. Manually classifying these documents,
+extracting relevant information, and answering questions about their content is
+time-consuming, error-prone, and inefficient.
+
+Existing cloud-based solutions raise privacy concerns as sensitive documents must
+be uploaded to third-party servers. There is a need for an intelligent,
+automated, and completely offline document processing system that can:
+
+  - Automatically identify the type of a document.
+  - Extract structured information from unstructured text.
+  - Answer user queries about document content in natural language.
+
+
+3. OBJECTIVES
+================================================================================
+
+  1. To develop an automated document classification system using transfer
+     learning with the RoBERTa transformer model, capable of categorizing
+     documents into 15 distinct categories.
+
+  2. To implement a rule-based entity extraction module that identifies and
+     extracts commonly occurring entities (dates, amounts, emails, phone
+     numbers) as well as document-specific entities (invoice numbers, sender/
+     recipient details, skills from resumes, etc.).
+
+  3. To build a Retrieval-Augmented Generation (RAG) pipeline that combines
+     FAISS-based semantic search with a locally running Large Language Model
+     (LLM) to enable accurate, context-aware question answering over uploaded
+     documents.
+
+  4. To create an intuitive web-based user interface using Streamlit that
+     integrates all three capabilities into a unified, easy-to-use application.
+
+  5. To ensure complete offline operation, maintaining data privacy and
+     security by processing all documents locally without external API calls.
+
+
+4. SYSTEM ARCHITECTURE
+================================================================================
+
+The system follows a modular pipeline architecture:
+
+  +-------------------+
+  |   User Interface  |   (Streamlit Web Application)
+  |   (app/app.py)    |
+  +--------+----------+
+           |
+           v
+  +--------+----------+
+  |  Document Parser   |   Accepts PDF and EML files
+  |  (parser.py)       |   Extracts raw text using PyPDF and email parsing
+  +--------+----------+
+           |
+     +-----+-----+------------------+
+     |           |                  |
+     v           v                  v
+  +--+---+  +---+------+  +-------+--------+
+  |Classi|  | Entity   |  | RAG Pipeline   |
+  |fier  |  | Extractor|  | (rag.py)       |
+  +------+  +----------+  +-------+--------+
+                                   |
+                           +-------+--------+
+                           |                |
+                           v                v
+                     +-----+----+   +------+------+
+                     |  FAISS   |   |  Ollama LLM |
+                     |  Index   |   |  (qwen2)    |
+                     +----------+   +-------------+
+
+
+5. TECHNOLOGY STACK
+================================================================================
+
+  Category              Technology              Purpose
+  ---------------------------------------------------------------------------
+  Programming Language  Python 3.x              Core development language
+  ML Framework          PyTorch                  Deep learning computations
+  NLP Library           Hugging Face Transformers Pretrained transformer models
+  Classifier Model      RoBERTa-base             Document classification
+  Embeddings            sentence-transformers    Text-to-vector embeddings
+                        (all-MiniLM-L6-v2)       for semantic search
+  Vector Database       FAISS (faiss-cpu)        Fast similarity search
+  Local LLM             Ollama (qwen2:1.5b)      Answer generation
+  OCR Engine            Tesseract OCR            Image-to-text for training
+  Web Framework         Streamlit                Interactive web interface
+  Document Parsing      PyPDF                    PDF text extraction
+  Data Processing       NumPy, Pandas, scikit-learn  Data handling & metrics
+
+
+6. MODULE DESCRIPTIONS
+================================================================================
+
+6.1 Document Parser Module (pipeline/parser.py)
+--------------------------------------------------------------------------------
+
+  Purpose:    Extract text content from uploaded documents.
+  Formats:    PDF files (.pdf) and Email files (.eml)
+  Features:
+    - Extracts text from all pages of a PDF document.
+    - Parses email headers (From, To, Subject, Date, CC) and body text.
+    - Handles both file paths and raw byte streams (for Streamlit uploads).
+    - Collects metadata (filename, format, page count, file size).
+    - Supports image OCR for training data preparation.
+
+  Key Functions:
+    - parse_pdf(file_path)        : Parse PDF from disk
+    - parse_pdf_bytes(bytes, name): Parse PDF from uploaded bytes
+    - parse_eml(file_path)        : Parse EML email from disk
+    - parse_eml_bytes(bytes, name): Parse EML from uploaded bytes
+    - parse_image(file_path)      : OCR an image file (for training)
+    - parse_document(file_path)   : Auto-detect format and parse
+    - parse_uploaded_file(bytes, name): Parse Streamlit uploads
+
+
+6.2 Document Classifier Module (pipeline/classifier.py)
+--------------------------------------------------------------------------------
+
+  Purpose:    Classify documents into 15 predefined categories.
+  Model:      Fine-tuned RoBERTa-base (125 million parameters)
+  Approach:   Transfer Learning / Fine-Tuning
+
+  Categories (15):
+    Email, Form, Letter, Memo, News, Note, Report, Resume,
+    Scientific, advertisement, budget, invoice,
+    presentation, questionnaire, specification
+
+  How It Works:
+    1. The input document text is tokenized using RoBERTa's tokenizer.
+    2. Tokens are passed through the fine-tuned RoBERTa model.
+    3. The model outputs logits for each of the 15 categories.
+    4. Softmax is applied to get probability scores.
+    5. The category with the highest probability is returned as the
+       prediction along with its confidence score.
+
+  About RoBERTa (Robustly Optimized BERT Approach):
+    RoBERTa is a transformer-based language model developed by Facebook AI
+    Research. It is an optimized version of BERT (Bidirectional Encoder
+    Representations from Transformers) trained on 160GB of text data.
+
+    Key characteristics:
+    - 125 million parameters (roberta-base)
+    - Bidirectional context understanding
+    - Pre-trained on massive text corpora using Masked Language Modeling
+    - Can be efficiently fine-tuned for downstream classification tasks
+
+    In this project, we use TRANSFER LEARNING — we do NOT train RoBERTa
+    from scratch (which would take days on GPUs). Instead, we take the
+    pre-trained model and fine-tune only the classification head on our
+    dataset of ~1,500 OCR'd document images. This makes training feasible
+    on a regular CPU in 2-3 hours.
+
+
+6.3 Entity Extractor Module (pipeline/extractor.py)
+--------------------------------------------------------------------------------
+
+  Purpose:    Extract structured entities from unstructured document text.
+  Approach:   Rule-based pattern matching using Regular Expressions.
+
+  Common Entities (extracted from all documents):
+    - Dates:             Multiple format support (ISO, US, long, short)
+    - Monetary Amounts:  Currency symbols ($, EUR, GBP, INR) and values
+    - Email Addresses:   Standard email pattern matching
+    - Phone Numbers:     International and US format support
+
+  Document-Specific Entities:
+    - Invoice:   Invoice number, total amount, due date
+    - Email:     From, To, Subject, Date, CC fields
+    - Resume:    Candidate name, contact info, skills, experience
+    - Letter:    Sender, recipient, reference/subject
+    - Memo:      To, From, Subject, Date fields
+
+
+6.4 RAG Pipeline Module (pipeline/rag.py)
+--------------------------------------------------------------------------------
+
+  Purpose:    Enable natural language Q&A over uploaded documents.
+  Approach:   Retrieval-Augmented Generation (RAG)
+
+  Pipeline Steps:
+    1. CHUNKING:    The document text is split into overlapping chunks of
+                    ~500 characters with 50-character overlap. Chunks are
+                    broken at sentence boundaries when possible.
+
+    2. EMBEDDING:   Each chunk is converted to a 384-dimensional vector
+                    using the all-MiniLM-L6-v2 sentence transformer model.
+
+    3. INDEXING:    Chunk embeddings are stored in a FAISS (Facebook AI
+                    Similarity Search) index for fast nearest-neighbor search.
+
+    4. RETRIEVAL:   When a user asks a question, the question is embedded
+                    and the top-3 most similar chunks are retrieved from
+                    the FAISS index using L2 (Euclidean) distance.
+
+    5. GENERATION:  The retrieved chunks are combined with the user's
+                    question into a prompt, which is sent to the Ollama
+                    LLM (qwen2:1.5b) to generate a natural language answer.
+
+  Key Components:
+    - Embedding Model: sentence-transformers/all-MiniLM-L6-v2 (22M params)
+    - Vector Index:    FAISS IndexFlatL2
+    - LLM:             qwen2:1.5b (running locally via Ollama)
+    - Chunk Size:      500 characters with 50-character overlap
+    - Top-K Retrieval: 3 most relevant chunks
+
+
+6.5 Training Script (train/train_classifier.py)
+--------------------------------------------------------------------------------
+
+  Purpose:    Fine-tune the RoBERTa classifier on document image datasets.
+
+  Training Process:
+    1. Load document images from the DATASETS/ directory (organized by
+       category folders).
+    2. Perform OCR on each image using Tesseract to extract text.
+    3. Randomly sample up to 200 images per category for balanced training.
+    4. Split data into 80% training and 20% validation sets.
+    5. Tokenize all texts using RoBERTa's tokenizer (max 256 tokens).
+    6. Fine-tune RoBERTa-base with a classification head for 5 epochs.
+    7. Use AdamW optimizer with learning rate 2e-5 and linear warmup.
+    8. Save the best model (by validation accuracy) to models/classifier/.
+
+  Datasets Used:
+    - RVL-CDIP (Ryerson Vision Lab Complex Document Information Processing):
+      A large-scale dataset of 400,000 grayscale document images in 15
+      categories. A subset is used for training.
+    - Tobacco3482: A smaller dataset of 3,482 document images in 10
+      categories, used to supplement training data.
+
+
+6.6 Streamlit Web Application (app/app.py)
+--------------------------------------------------------------------------------
+
+  Purpose:    Provide an interactive web-based user interface.
+  Framework:  Streamlit
+
+  The application consists of four tabs:
+
+  Tab 1 - Upload:
+    - File uploader supporting PDF, EML, DOCX, and image formats.
+    - Displays document metadata (format, pages, character count).
+    - Shows a preview of the extracted text.
+
+  Tab 2 - Classification:
+    - One-click document classification.
+    - Displays predicted category with confidence score.
+    - Shows top-5 classification scores in a table.
+    - Visualizes all category scores in a bar chart.
+
+  Tab 3 - Entity Extraction:
+    - Extracts common entities (dates, amounts, emails, phones).
+    - Extracts document-type-specific entities when classification is done.
+    - Displays results in an organized layout.
+
+  Tab 4 - Q&A Chat:
+    - Chat interface for asking questions about the document.
+    - Automatically indexes the document using the RAG pipeline.
+    - Shows AI-generated answers with source chunk references.
+    - Maintains chat history within the session.
+
+  Session State Management:
+    The application uses Streamlit's session state to persist data across
+    reruns. The RAG pipeline instance (including the FAISS index) is stored
+    in session state to avoid re-indexing on every interaction.
+
+  Sidebar:
+    - Displays system status (classifier, extractor, RAG, Ollama).
+    - Shows current document information.
+    - Provides project information.
+
+
+7. PROJECT STRUCTURE
+================================================================================
+
+  DocuMind-AI/
+  |
+  |-- app/
+  |   |-- app.py                 # Streamlit web application
+  |
+  |-- pipeline/
+  |   |-- __init__.py            # Module exports
+  |   |-- parser.py              # Document parsing (PDF, EML, DOCX, images)
+  |   |-- classifier.py          # RoBERTa document classifier
+  |   |-- extractor.py           # Rule-based entity extraction
+  |   |-- rag.py                 # RAG pipeline (FAISS + Ollama)
+  |
+  |-- train/
+  |   |-- train_classifier.py    # Model training script
+  |
+  |-- models/
+  |   |-- classifier/            # Trained model weights & config
+  |       |-- config.json
+  |       |-- model.safetensors
+  |       |-- tokenizer.json
+  |       |-- label_map.yaml
+  |
+  |-- DATASETS/                  # Training datasets (RVL-CDIP, Tobacco3482)
+  |   |-- advertisement/
+  |   |-- budget/
+  |   |-- email/
+  |   |-- ... (15 category folders)
+  |
+  |-- test_samples/              # Sample documents for testing
+  |
+  |-- config.yaml                # Project configuration
+  |-- requirements.txt           # Python dependencies
+  |-- README.md                  # Project readme
+  |-- ABSTRACT.md                # Project abstract
+  |-- BASE_PAPERS.md             # Reference papers
+  |-- HOW_TO_RUN.md              # Setup and usage instructions
+  |-- PROJECT_DESCRIPTION.txt    # This file
+  |-- venv/                      # Python virtual environment
+
+
+8. CONFIGURATION (config.yaml)
+================================================================================
+
+  The project uses a centralized YAML configuration file:
+
+  - Tesseract OCR path:     /opt/homebrew/bin/tesseract
+  - Classifier model path:  models/classifier/
+  - Token max length:       256
+  - Batch size:             4
+  - Embedding model:        sentence-transformers/all-MiniLM-L6-v2
+  - Chunk size:             500 characters
+  - Chunk overlap:          50 characters
+  - Top-K retrieval:        3
+  - LLM model:              qwen2:1.5b
+  - Ollama URL:             http://localhost:11434
+  - Training epochs:        5
+  - Learning rate:          2e-5
+  - Train/Val split:        80/20
+
+
+9. KEY ALGORITHMS AND TECHNIQUES
+================================================================================
+
+9.1 Transfer Learning with RoBERTa
+  - Pre-trained RoBERTa-base model (125M parameters) is used.
+  - Only fine-tuned on ~1,500 document samples.
+  - Uses AdamW optimizer with linear learning rate warmup.
+  - Training is feasible on CPU (2-3 hours).
+
+9.2 Retrieval-Augmented Generation (RAG)
+  - Combines retrieval (finding relevant text) with generation (LLM answer).
+  - Uses semantic similarity (vector embeddings) instead of keyword matching.
+  - FAISS enables millisecond-scale similarity search.
+  - The LLM generates answers grounded in the retrieved context, reducing
+    hallucination.
+
+9.3 Sentence Embeddings (all-MiniLM-L6-v2)
+  - Maps text to 384-dimensional dense vectors.
+  - Captures semantic meaning — similar texts have similar vectors.
+  - Lightweight model (22M parameters) for fast inference.
+
+9.4 FAISS (Facebook AI Similarity Search)
+  - Efficient similarity search over dense vectors.
+  - Uses IndexFlatL2 (exact L2/Euclidean distance search).
+  - Supports real-time retrieval even for large document collections.
+
+9.5 Rule-Based Entity Extraction
+  - Uses compiled regular expressions for pattern matching.
+  - Supports multiple date formats, currency formats, and contact patterns.
+  - Document-type-aware extraction for structured information.
+
+
+10. DEPENDENCIES
+================================================================================
+
+  Core ML/NLP:
+    - torch >= 2.2.0           (PyTorch deep learning framework)
+    - transformers >= 4.44.0   (Hugging Face transformer models)
+    - sentence-transformers    (Text embedding models)
+    - huggingface-hub          (Model downloads)
+    - accelerate               (Training acceleration)
+
+  Vector Store:
+    - faiss-cpu >= 1.7.4       (Facebook AI Similarity Search)
+
+  Document Parsing:
+    - pypdf >= 3.17.0          (PDF text extraction)
+    - Pillow >= 10.4.0         (Image processing)
+    - pytesseract >= 0.3.10    (OCR interface)
+
+  Web UI:
+    - streamlit >= 1.35.0      (Web application framework)
+
+  Utilities:
+    - pyyaml                   (Configuration parsing)
+    - scikit-learn             (ML metrics and data splitting)
+    - requests                 (HTTP requests for Ollama)
+    - numpy, pandas            (Data processing)
+    - tqdm                     (Progress bars)
+
+  External Tools:
+    - Tesseract OCR            (Installed via Homebrew)
+    - Ollama                   (Local LLM server)
+
+
+11. RESULTS AND PERFORMANCE
+================================================================================
+
+  Document Classification:
+    - Model:              Fine-tuned RoBERTa-base
+    - Categories:         15 document types
+    - Training Samples:   ~1,500 OCR'd images
+    - Training Time:      ~2-3 hours on CPU
+    - Validation Accuracy: ~76% (on 15-category test set)
+    - Note: Accuracy can be improved with more training data and GPU training.
+
+  RAG Q&A:
+    - Embedding Model:    all-MiniLM-L6-v2
+    - Indexing Time:      < 5 seconds for typical documents
+    - Query Response:     2-10 seconds (depends on LLM model)
+    - Answer Quality:     Grounded in document context, reduces hallucination
+
+
+12. FUTURE ENHANCEMENTS
+================================================================================
+
+  1. GPU-accelerated training for higher classification accuracy.
+  2. Larger and more diverse training datasets.
+  3. Multi-language document support.
+  4. Batch document processing for bulk analysis.
+  5. Export functionality for extracted entities (CSV, JSON).
+  6. AI-powered document summarization.
+  7. Support for larger LLM models for better Q&A quality.
+  8. User authentication and document history tracking.
+  9. Deployment as a containerized application using Docker.
+  10. Analytics dashboard for processing statistics.
+
+
+13. CONCLUSION
+================================================================================
+
+DocuMind AI demonstrates the practical application of modern NLP techniques —
+transfer learning, transformer models, retrieval-augmented generation, and
+semantic search — in building an intelligent document processing system. The
+system successfully combines classification, entity extraction, and question
+answering into a unified, offline, privacy-preserving application.
+
+By leveraging pre-trained models (RoBERTa for classification, MiniLM for
+embeddings) and fine-tuning them on domain-specific data, the project achieves
+functional AI capabilities without requiring expensive computational resources
+or cloud infrastructure. The use of Ollama for local LLM inference ensures
+that all document processing happens entirely on the user's machine, making
+it suitable for sensitive document handling in enterprise environments.
+
+================================================================================
+                              END OF DOCUMENT
+================================================================================
