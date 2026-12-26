@@ -5,8 +5,11 @@ Handles parsing of PDF, EML, DOCX, and Image files for text extraction.
 
 import os
 import io
+import re
+import shutil
 import yaml
 import logging
+from html.parser import HTMLParser
 from typing import Tuple, Dict, Any, Optional
 
 # Optional imports with graceful degradation
@@ -40,13 +43,74 @@ except Exception as e:
 
 
 def _get_tesseract_path() -> str:
-    """Get Tesseract OCR executable path from config."""
-    return _config.get("models", {}).get("tesseract_path", "/usr/local/bin/tesseract")
+    """Get the Tesseract path from config, or find it on the system."""
+    configured = (_config.get("tesseract") or {}).get("path")
+    if configured and os.path.isfile(configured):
+        return configured
+    return shutil.which("tesseract") or configured or "tesseract"
+
+
+def _ocr_image(img) -> str:
+    """Run Tesseract OCR on a PIL image and return the text."""
+    if pytesseract is None or Image is None:
+        raise ImportError("pytesseract and Pillow (PIL) must be installed to read scans.")
+
+    pytesseract.pytesseract.tesseract_cmd = _get_tesseract_path()
+    if img.mode != "RGB":
+        img = img.convert("RGB")
+    return pytesseract.image_to_string(img)
 
 
 # ---------------------------------------------------------------------------
 # PDF Parsing
 # ---------------------------------------------------------------------------
+
+# A page with fewer visible characters than this is treated as a possible scan.
+_MIN_PAGE_CHARS = 20
+
+# Images smaller than this on either side are logos or icons, not scanned text.
+_MIN_SCAN_PIXELS = 200
+
+
+def _ocr_pdf_page(page) -> str:
+    """OCR the pictures stored in a PDF page. Returns "" if there are none."""
+    texts = []
+    for picture in page.images:
+        img = picture.image
+        if img is None or min(img.size) < _MIN_SCAN_PIXELS:
+            continue
+        if page.rotation:
+            img = img.rotate(-page.rotation, expand=True)
+        texts.append(_ocr_image(img))
+    return "\n".join(texts)
+
+
+def _extract_pdf_text(reader) -> Tuple[str, int]:
+    """Get text from every page, using OCR only on pages that have no text.
+
+    Returns the text and the number of pages that were read with OCR.
+    One bad page is skipped, but if nothing at all is read the error is raised.
+    """
+    text = ""
+    ocr_pages = 0
+    ocr_error = None
+    for number, page in enumerate(reader.pages, 1):
+        page_text = page.extract_text() or ""
+        if len("".join(page_text.split())) < _MIN_PAGE_CHARS:
+            try:
+                ocr_text = _ocr_pdf_page(page)
+            except Exception as e:
+                logger.warning(f"OCR failed on page {number}: {e}")
+                ocr_text, ocr_error = "", e
+            if ocr_text.strip():
+                page_text = f"{page_text}\n{ocr_text}".strip()
+                ocr_pages += 1
+        text += page_text + "\n"
+
+    if ocr_error is not None and not text.strip():
+        raise ocr_error
+    return text, ocr_pages
+
 
 def parse_pdf(file_path: str) -> Tuple[str, Dict[str, Any]]:
     """Extract text from a PDF file on disk."""
@@ -54,14 +118,13 @@ def parse_pdf(file_path: str) -> Tuple[str, Dict[str, Any]]:
         raise ImportError("pypdf must be installed for PDF parsing.")
 
     reader = PdfReader(file_path)
-    text = ""
-    for page in reader.pages:
-        text += (page.extract_text() or "") + "\n"
-    
+    text, ocr_pages = _extract_pdf_text(reader)
+
     metadata = {
         "filename": os.path.basename(file_path),
         "format": "pdf",
         "page_count": len(reader.pages),
+        "ocr_pages": ocr_pages,
         "file_size": os.path.getsize(file_path),
     }
     return text, metadata
@@ -73,14 +136,13 @@ def parse_pdf_bytes(file_bytes: bytes, filename: str = "unknown.pdf") -> Tuple[s
         raise ImportError("pypdf must be installed for PDF parsing.")
 
     reader = PdfReader(io.BytesIO(file_bytes))
-    text = ""
-    for page in reader.pages:
-        text += (page.extract_text() or "") + "\n"
-    
+    text, ocr_pages = _extract_pdf_text(reader)
+
     metadata = {
         "filename": filename,
         "format": "pdf",
         "page_count": len(reader.pages),
+        "ocr_pages": ocr_pages,
         "file_size": len(file_bytes),
     }
     return text, metadata
@@ -92,13 +154,8 @@ def parse_pdf_bytes(file_bytes: bytes, filename: str = "unknown.pdf") -> Tuple[s
 
 def parse_eml(file_path: str) -> Tuple[str, Dict[str, Any]]:
     """Parse an EML email file from disk."""
-    from email import message_from_file
-    from email.policy import default
-
-    with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-        msg = message_from_file(f, policy=default)
-    
-    return _process_eml_message(msg, os.path.basename(file_path), os.path.getsize(file_path))
+    with open(file_path, "rb") as f:
+        return parse_eml_bytes(f.read(), os.path.basename(file_path))
 
 
 def parse_eml_bytes(file_bytes: bytes, filename: str = "unknown.eml") -> Tuple[str, Dict[str, Any]]:
@@ -110,17 +167,68 @@ def parse_eml_bytes(file_bytes: bytes, filename: str = "unknown.eml") -> Tuple[s
     return _process_eml_message(msg, filename, len(file_bytes))
 
 
+class _HtmlToText(HTMLParser):
+    """Keep the words of a web page and drop the tags, styles and scripts."""
+
+    NEW_LINE = {"p", "br", "div", "tr", "li", "table", "ul", "ol", "h1", "h2", "h3", "h4"}
+    HIDDEN = {"script", "style", "head", "title"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.hidden = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.HIDDEN:
+            self.hidden += 1
+        elif tag in self.NEW_LINE:
+            self.parts.append("\n")
+        elif tag in ("td", "th"):
+            self.parts.append("\t")
+
+    def handle_endtag(self, tag):
+        if tag in self.HIDDEN:
+            self.hidden = max(0, self.hidden - 1)
+        elif tag in self.NEW_LINE:
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.parts.append(re.sub(r"\s+", " ", data))
+
+
+def _html_to_text(html: str) -> str:
+    page = _HtmlToText()
+    page.feed(html)
+    page.close()
+    lines = (line.strip() for line in "".join(page.parts).split("\n"))
+    return "\n".join(line for line in lines if line)
+
+
+def _email_part_text(part) -> str:
+    """Get the text of one part of an email, even if its encoding is unknown."""
+    try:
+        text = part.get_content()
+    except (LookupError, UnicodeError):
+        text = (part.get_payload(decode=True) or b"").decode("utf-8", errors="replace")
+    return _html_to_text(text) if part.get_content_type() == "text/html" else text
+
+
 def _process_eml_message(msg, filename: str, file_size: int) -> Tuple[str, Dict[str, Any]]:
     """Helper to extract text and metadata from an email message object."""
-    text = ""
-    if msg.is_multipart():
-        for part in msg.walk():
-            content_type = part.get_content_type()
-            if content_type == "text/plain":
-                text += part.get_content()
-    else:
-        text = msg.get_content()
-    
+    # Put the details on top, so classification, extraction and Q&A can use them
+    names = ("From", "To", "Cc", "Date", "Subject")
+    text = "\n".join(f"{name}: {msg[name]}" for name in names if msg[name])
+
+    # Plain text is best. The HTML version is used when there is no plain text.
+    bodies = (msg.get_body(preferencelist=(kind,)) for kind in ("plain", "html"))
+    body = next((t for t in (_email_part_text(b) for b in bodies if b) if t.strip()), "")
+    attached = [
+        _email_part_text(part) for part in msg.iter_attachments()
+        if part.get_content_type() == "text/plain"
+    ] if msg.is_multipart() else []
+    text = "\n\n".join([text, body, *attached]).strip()
+
     metadata = {
         "filename": filename,
         "format": "eml",
@@ -142,12 +250,8 @@ def parse_image(file_path: str) -> Tuple[str, Dict[str, Any]]:
     if pytesseract is None or Image is None:
         raise ImportError("pytesseract and Pillow (PIL) must be installed for image parsing.")
 
-    pytesseract.pytesseract.tesseract_cmd = _get_tesseract_path()
     img = Image.open(file_path)
-    if img.mode != "RGB":
-        img = img.convert("RGB")
-    
-    text = pytesseract.image_to_string(img)
+    text = _ocr_image(img)
     metadata = {
         "filename": os.path.basename(file_path),
         "format": "image",
@@ -163,12 +267,8 @@ def parse_image_bytes(file_bytes: bytes, filename: str = "unknown.png") -> Tuple
     if pytesseract is None or Image is None:
         raise ImportError("pytesseract and Pillow (PIL) must be installed for image parsing.")
 
-    pytesseract.pytesseract.tesseract_cmd = _get_tesseract_path()
     img = Image.open(io.BytesIO(file_bytes))
-    if img.mode != "RGB":
-        img = img.convert("RGB")
-    
-    text = pytesseract.image_to_string(img)
+    text = _ocr_image(img)
     metadata = {
         "filename": filename,
         "format": "image",
@@ -183,13 +283,27 @@ def parse_image_bytes(file_bytes: bytes, filename: str = "unknown.png") -> Tuple
 # DOCX Parsing
 # ---------------------------------------------------------------------------
 
+def _docx_text(part) -> str:
+    """Get text from paragraphs and tables, in the order they appear."""
+    lines = []
+    for block in part.iter_inner_content():
+        if hasattr(block, "rows"):
+            for row in block.rows:
+                # A merged cell is listed once for each column it covers
+                cells = {id(cell._tc): cell for cell in row.cells}.values()
+                lines.append("\t".join(" ".join(_docx_text(cell).split()) for cell in cells))
+        else:
+            lines.append(block.text)
+    return "\n".join(lines)
+
+
 def parse_docx(file_path: str) -> Tuple[str, Dict[str, Any]]:
     """Extract text from a DOCX file on disk."""
     if Document is None:
         raise ImportError("python-docx must be installed for DOCX parsing.")
 
     doc = Document(file_path)
-    text = "\n".join([para.text for para in doc.paragraphs])
+    text = _docx_text(doc)
     metadata = {
         "filename": os.path.basename(file_path),
         "format": "docx",
@@ -205,7 +319,7 @@ def parse_docx_bytes(file_bytes: bytes, filename: str = "unknown.docx") -> Tuple
         raise ImportError("python-docx must be installed for DOCX parsing.")
 
     doc = Document(io.BytesIO(file_bytes))
-    text = "\n".join([para.text for para in doc.paragraphs])
+    text = _docx_text(doc)
     metadata = {
         "filename": filename,
         "format": "docx",

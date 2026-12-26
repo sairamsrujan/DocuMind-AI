@@ -41,18 +41,19 @@ Three ways to use it: the Streamlit website (`app/app.py`), the terminal menu (`
 
 | Test | Accuracy |
 |---|---|
-| **600 images outside the training pool (40 per type)** | **70.7%** (95% range: 67% to 74%) |
+| **Locked test set: 1,445 unseen images** | **72.4%** (95% range: 70% to 75%) |
+| First quick check: 600 images outside the training pool | 70.7% (95% range: 67% to 74%) |
 | The 150 images used by the evaluation notebook | 82.7% |
 | The 45 sample PDFs in `tests/test_samples` | 75.6% (34 of 45) |
 | Same 45 PDFs with the title line removed | 62.2% (28 of 45) |
 
-How the first test was done: I rebuilt the training script's pool (seed 42, 200 per type), excluded it, and sampled 40 other images per type. If the original training run used a different sample, a few of these images may have been seen in training. That would make the true figure slightly lower, not higher.
+How the 600-image check was done: I rebuilt the training script's pool (seed 42, 200 per type), excluded it, and sampled 40 other images per type. If the original training run used a different sample, a few of these images may have been seen in training. That would make the true figure slightly lower, not higher.
 
 **About earlier accuracy figures**
 
 Earlier documents for this project quote figures from 76% up to 95.6%. Some of them came from small tests of 30 to 45 documents, run at different times, so they can't be compared with each other or with the result above.
 
-Until there is a fixed test set, about 71% is the figure to use.
+The project now uses one figure: **72.4%** on the locked test set. Those 1,445 images are never used for training, and anyone with the dataset can repeat the test with one command.
 
 **Accuracy by type on the 600 unseen images:**
 
@@ -80,15 +81,17 @@ The bigger LLM helped less than better search did.
 
 ## 5. Bugs found
 
-### Serious
+Line numbers are from before the fixes.
+
+### Serious (all 5 fixed on 26 December 2026, tests in `tests/test_pipeline.py`)
 
 1. **Image upload fails.** `parser.py:44` looks for `models.tesseract_path`, but `config.yaml` calls it `tesseract.path`. It falls back to `/usr/local/bin/tesseract`, which does not exist on this Mac. Every image upload ends in an error.
 2. **Scanned PDFs return nothing.** There is no OCR fallback (`parser.py:58`). The website shows no error either.
 3. **Users can see each other's documents.** The website shares one search index between all visitors (`app.py:234`), and the API does the same (`api.py:72`). With two users at once, 25 of 30 requests got the wrong document or failed.
 4. **Invoice number is wrong on all 3 sample invoices.** It returns `OICE`, because `INV` matches the start of the word `INVOICE` (`extractor.py:53`).
-5. **Invoice total can return the subtotal.** On `invoice_equipment.pdf` it gives 3,977.00. The real total is 4,490.10 (`extractor.py:147`).
+5. **Invoice total can return the subtotal.** This was wrong on 2 of the 3 sample invoices: 3,977.00 instead of 4,490.10, and 13,200.00 instead of 14,421.00 (`extractor.py:147`).
 
-### Medium
+### Medium (all fixed on 26 December 2026, except 14)
 
 6. Dates and invoice numbers are reported as phone numbers, such as `2024-01-15` (`extractor.py:47`).
 7. No support for `₹`, `Rs.`, or dates like `15 January 2024`.
@@ -96,17 +99,17 @@ The bigger LLM helped less than better search did.
 9. A letter's date can change between runs on the same file, because `list(set(...))` has no fixed order (`extractor.py:102`).
 10. Tables in DOCX files are skipped. HTML-only emails come out empty or full of tags.
 11. For `.eml` files, From, To and Subject are read but never reach the extractor.
-12. `/api/extract` never passes the document type, so API users never get invoice or resume fields.
+12. `/api/extract` never passes the document type, so API users never get invoice or resume fields. *Fixed: callers can now send `doc_type`.*
 13. Uploading a changed file with the same name shows the old result (`app.py:331`).
-14. Long documents are judged on their first 512 tokens only.
+14. Long documents are judged on their first 512 tokens only. *Still open: it changes how the model is used, so it must be measured. It is step 3 of Phase 2.*
 15. The API has no login, no file size limit, and accepts requests from any website.
 
 ### Small
 
-16. The model runs twice for every classification.
+16. The model runs twice for every classification. *Fixed.*
 17. The chunker adds a small duplicate chunk at the end of most documents.
 18. Training cleans OCR text but the app does not. On the 600 images this made little difference (70.7% raw, 68.7% cleaned).
-19. "100% offline" is not fully true: the website loads Google Fonts, and the embedding library contacts Hugging Face at startup. No document content is sent.
+19. "100% offline" is not fully true: the website loads Google Fonts, and the embedding library contacts Hugging Face at startup. No document content is sent. *Partly fixed: Streamlit's usage statistics are now off, and the website only opens on your own computer.*
 20. `fpdf2` is missing from `requirements.txt`, and there are no automated tests for the parser, extractor or RAG.
 21. **`main.py` is not in git**, and about 30 other changes are uncommitted.
 
@@ -129,7 +132,7 @@ What these decisions mean:
 
 - **90% needs page layout.** Text-only RoBERTa reaches about 90% only with the full 320,000-image training set. The plan is LiLT, which adds layout to RoBERTa, is MIT licensed, and reports 95.68% on RVL-CDIP with full training data. Expect less with our 40,952 images.
 - **LayoutLMv3 is out.** Its non-commercial licence would restrict both open-source users and a later startup.
-- **Training fits the MacBook.** Fine-tuning RoBERTa on its GPU ran at 5.3 documents per second at 512 tokens. That is about 2 hours for 7,500 documents over 5 epochs. LiLT has not been timed and will be slower. Reading 30,000 images with OCR takes about 2 hours, once.
+- **Training fits the MacBook.** Fine-tuning RoBERTa on its GPU ran at 5.3 documents per second at 512 tokens. That is about 2 hours for 7,500 documents over 5 epochs. LiLT has not been timed and will be slower. Reading 30,000 images with OCR takes about 1 to 2 hours, once.
 - **`Report` is a weak spot.** It has only 265 images, against about 2,400 or more for every other type.
 - **Hindi and Telugu have no training data yet.** Reading and question answering can come first. Classification needs labelled documents, and I found no ready-made set. The Tesseract packs for both languages are also not installed yet.
 - **All 15 types and all users need a plug-in design.** One file per document type, so contributors can add a type without touching the rest.
@@ -137,13 +140,13 @@ What these decisions mean:
 ## 7. Roadmap
 
 ### Phase 0: Fix what is broken
-Bugs 1 to 13, with a small automated test for each. Commit everything first.
+Done. Every fix has an automated test in `tests/test_pipeline.py`. Bug 14 moves to Phase 2.
 **Done when:** images and scanned PDFs work, and all 15 invoice, email, letter, memo and resume samples extract correctly.
 
 ### Phase 1: Measure honestly
-- Fix a train, validation and test split once, save it to a file, and never train on the test part.
+- **Done:** a locked test set. `evaluation/splits.csv` holds 1,445 test images, 1,420 validation images, and 432 to skip because they are copies or placeholders. Everything else is for training, and the training script respects this.
+- **Done:** `python -m evaluation.evaluate` scores a model and records it in `evaluation/results.csv`.
 - Label about 100 documents for extraction and about 100 question-answer pairs.
-- One command prints every score. Update the README with the real numbers.
 
 **Done when:** any change can be judged by a number.
 
@@ -154,13 +157,15 @@ In this order, measuring after each step:
 2. **Train on the Mac's GPU** instead of CPU, and run OCR once and save it.
 3. **Read more than the first 512 tokens** of long documents.
 4. **Add layout with LiLT** (`SCUT-DLVCLab/lilt-roberta-en-base`), using the word positions Tesseract already produces.
-5. **Send low-confidence documents to a person** instead of guessing.
+5. **Send low-confidence documents to a person** instead of guessing. Done on 26 December 2026: below 90% confidence, the app asks the user to check the type.
 
 **Done when:** at least 90% on the locked English test set.
 
-One caution: about 8% of the RVL-CDIP test labels are estimated to be wrong, so chasing the last few percent there means little.
+One caution: some labels are wrong, so no model can reach 100%. Published research estimates about 8% wrong labels in the RVL-CDIP test set. In 60 of our test images checked by eye, at least 3 were clearly wrong, such as a hotel invoice filed under `budget`. So 90% here is close to the best possible. If the labels are ever corrected, that makes a new test set, and every model must be scored again on it.
 
 ### Phase 3: Improve extraction
+Why it is needed: the rules now work on clean documents, but on 100 old scanned invoices they found an invoice number in only 7 and a total in 7.
+
 Start with invoices and budgets, one plug-in file per type.
 
 - Keep regex for fixed formats such as emails and GST numbers.

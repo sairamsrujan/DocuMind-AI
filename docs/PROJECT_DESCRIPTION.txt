@@ -438,7 +438,7 @@ The system follows a modular pipeline architecture:
     - Categories:         15 document types
     - Training Samples:   ~1,500 OCR'd images
     - Training Time:      ~2-3 hours on CPU
-    - Validation Accuracy: ~76% (on 15-category test set)
+    - Test Accuracy:      72.4% (1,445 unseen images, 15 categories)
     - Note: Accuracy can be improved with more training data and GPU training.
 
   RAG Q&A:

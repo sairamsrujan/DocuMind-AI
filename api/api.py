@@ -1,17 +1,22 @@
 """
 DocuMind AI - FastAPI REST Backend
 Exposes all pipeline features as HTTP endpoints for programmatic access.
+
+By default only this computer can reach it. Before sharing it on a network, set
+a password in the DOCUMIND_API_KEY environment variable. Callers then send it in
+the X-API-Key header.
 """
 
 import os
 import sys
 import logging
-import tempfile
+import secrets
 from typing import Optional
 
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+import yaml
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 import requests as http_requests
 
 # Add project root to path
@@ -31,17 +36,31 @@ logger = logging.getLogger(__name__)
 # FastAPI App
 # ---------------------------------------------------------------------------
 
+with open(os.path.join(PROJECT_ROOT, "config.yaml"), "r") as f:
+    _config = yaml.safe_load(f).get("api") or {}
+
+MAX_UPLOAD_BYTES = int(_config.get("max_upload_mb", 25) * 1024 * 1024)
+MAX_TEXT_LENGTH = 2_000_000
+
+
+def check_password(x_api_key: Optional[str] = Header(None)):
+    """Refuse callers without the right key, if a key has been set."""
+    expected = os.environ.get("DOCUMIND_API_KEY")
+    if expected and not secrets.compare_digest((x_api_key or "").encode(), expected.encode()):
+        raise HTTPException(status_code=401, detail="Missing or wrong X-API-Key header.")
+
+
 app = FastAPI(
     title="DocuMind AI API",
     description="REST API for DocuMind AI document intelligence pipeline.",
     version="1.0.0",
+    dependencies=[Depends(check_password)],
 )
 
-# Enable CORS for external access
+# Only the websites listed in config.yaml may call the API from a browser
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_config.get("allowed_origins", []),
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -52,7 +71,6 @@ app.add_middleware(
 
 _classifier: Optional[DocumentClassifier] = None
 _extractor: Optional[EntityExtractor] = None
-_rag: Optional[RAGPipeline] = None
 
 
 def get_classifier() -> DocumentClassifier:
@@ -69,13 +87,6 @@ def get_extractor() -> EntityExtractor:
     return _extractor
 
 
-def get_rag() -> RAGPipeline:
-    global _rag
-    if _rag is None:
-        _rag = RAGPipeline()
-    return _rag
-
-
 
 
 # ---------------------------------------------------------------------------
@@ -83,12 +94,51 @@ def get_rag() -> RAGPipeline:
 # ---------------------------------------------------------------------------
 
 class TextRequest(BaseModel):
-    text: str
+    text: str = Field(max_length=MAX_TEXT_LENGTH)
+
+
+class ExtractTextRequest(TextRequest):
+    doc_type: Optional[str] = None
 
 
 class QuestionRequest(BaseModel):
-    text: str
+    text: str = Field(max_length=MAX_TEXT_LENGTH)
     question: str
+
+
+def read_upload(file: UploadFile) -> tuple:
+    """Return the text and metadata of an uploaded file, or a clear error."""
+    content = file.file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        limit = MAX_UPLOAD_BYTES // (1024 * 1024)
+        raise HTTPException(status_code=413, detail=f"The file is larger than {limit} MB.")
+
+    try:
+        text, metadata = parse_uploaded_file(content, file.filename or "upload")
+    except ValueError as e:  # an unsupported file type
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.warning(f"Could not read an uploaded file: {e}")
+        if type(e).__name__ == "TesseractNotFoundError":
+            raise HTTPException(status_code=503, detail="OCR (Tesseract) is not installed on the server.")
+        raise HTTPException(status_code=400, detail="The file could not be read. It may be damaged.")
+
+    if not text.strip():
+        raise HTTPException(status_code=400, detail="No text could be extracted from the file.")
+    return text, metadata
+
+
+def check_doc_type(doc_type: Optional[str]) -> Optional[str]:
+    """Refuse a document type that does not exist, so typos are not ignored."""
+    if not doc_type:
+        return None
+    categories = get_classifier().get_categories()
+    if categories and doc_type.lower() not in [c.lower() for c in categories]:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown doc_type '{doc_type}'. Use one of: {', '.join(categories)}",
+        )
+    return doc_type
 
 
 # ---------------------------------------------------------------------------
@@ -114,25 +164,22 @@ def health_check():
 
 
 @app.post("/api/classify")
-async def classify_file(file: UploadFile = File(...)):
+def classify_file(file: UploadFile = File(...)):
     """Classify an uploaded document."""
     classifier = get_classifier()
     if not classifier.is_loaded:
         raise HTTPException(status_code=503, detail="Classifier model not trained.")
 
-    content = await file.read()
-    text, metadata = parse_uploaded_file(content, file.filename or "upload")
+    text, metadata = read_upload(file)
 
-    if not text or not text.strip():
-        raise HTTPException(status_code=400, detail="No text could be extracted from the file.")
-
-    category, confidence = classifier.predict(text)
     all_scores = classifier.predict_with_scores(text)
+    category, confidence = next(iter(all_scores.items()))
 
     return {
         "filename": file.filename,
         "category": category,
         "confidence": confidence,
+        "needs_review": classifier.needs_review(confidence),
         "scores": dict(list(all_scores.items())[:5]),
         "metadata": metadata,
     }
@@ -146,28 +193,35 @@ def classify_text(req: TextRequest):
         raise HTTPException(status_code=503, detail="Classifier model not trained.")
 
     category, confidence = classifier.predict(req.text)
-    return {"category": category, "confidence": confidence}
+    return {
+        "category": category,
+        "confidence": confidence,
+        "needs_review": classifier.needs_review(confidence),
+    }
 
 
 @app.post("/api/extract")
-async def extract_entities(file: UploadFile = File(...)):
-    """Extract entities from an uploaded document."""
-    content = await file.read()
-    text, metadata = parse_uploaded_file(content, file.filename or "upload")
+def extract_entities(
+    file: UploadFile = File(...), doc_type: Optional[str] = Form(None)
+):
+    """Extract entities from an uploaded document.
 
-    if not text or not text.strip():
-        raise HTTPException(status_code=400, detail="No text could be extracted.")
+    Send doc_type (for example "invoice") to also get details for that type.
+    """
+    doc_type = check_doc_type(doc_type)
+    text, metadata = read_upload(file)
 
     extractor = get_extractor()
-    entities = extractor.extract_all(text)
+    entities = extractor.extract_all(text, doc_type)
     return {"filename": file.filename, "entities": entities, "metadata": metadata}
 
 
 @app.post("/api/extract-text")
-def extract_entities_text(req: TextRequest):
-    """Extract entities from raw text."""
+def extract_entities_text(req: ExtractTextRequest):
+    """Extract entities from raw text. doc_type works as in /api/extract."""
+    doc_type = check_doc_type(req.doc_type)
     extractor = get_extractor()
-    entities = extractor.extract_all(req.text)
+    entities = extractor.extract_all(req.text, doc_type)
     return {"entities": entities}
 
 
@@ -177,7 +231,7 @@ def extract_entities_text(req: TextRequest):
 @app.post("/api/ask")
 def ask_question(req: QuestionRequest):
     """Answer a question about a document using RAG."""
-    rag = get_rag()
+    rag = RAGPipeline()  # one per request, so users never share a document
     num_chunks = rag.index_document(req.text)
     if num_chunks == 0:
         raise HTTPException(status_code=400, detail="No text chunks could be created.")
@@ -195,4 +249,4 @@ def ask_question(req: QuestionRequest):
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="127.0.0.1", port=8000)

@@ -9,7 +9,10 @@ tesseract:
 model:
   classifier_path: "models/classifier"
   max_length: 512
-  batch_size: 4
+  # Below this confidence, the user is asked to check the document type.
+  # On the locked test set, answers at 0.9 or above were right about 94% of the time.
+  review_threshold: 0.9
+  batch_size: 8
 
 # RAG Configuration
 rag:
@@ -20,15 +23,21 @@ rag:
   llm_model: "qwen2:1.5b"
   ollama_url: "http://localhost:11434"
 
+# API Configuration
+api:
+  max_upload_mb: 25
+  # Websites that may call the API from a browser
+  allowed_origins: ["http://localhost:8501", "http://127.0.0.1:8501"]
+
 # Dataset Configuration
 dataset:
   path: "DATASETS"
-  samples_per_category: 200
+  samples_per_category: 500
   augmentation: true
 
 # Training Configuration
 training:
   epochs: 5
   learning_rate: 2.0e-5
-  train_split: 0.8
+  # Which images are for validation and testing is fixed in evaluation/splits.csv
   class_weighted_loss: true

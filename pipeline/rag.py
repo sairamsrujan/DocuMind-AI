@@ -5,6 +5,7 @@ Combines FAISS vector search with Ollama LLM for document Q&A.
 
 import os
 import logging
+import threading
 from typing import List, Tuple, Optional, Dict, Any
 
 import numpy as np
@@ -19,9 +20,29 @@ with open(_config_path, "r") as f:
     _config = yaml.safe_load(f)
 
 
+# The embedding model is large and holds no user data, so every pipeline shares
+# one copy. The document index is private to each RAGPipeline object.
+_embedding_models: Dict[str, Any] = {}
+_embedding_lock = threading.Lock()
+
+
+def _load_embedding_model(name: str):
+    """Load an embedding model once and reuse it."""
+    with _embedding_lock:
+        if name not in _embedding_models:
+            from sentence_transformers import SentenceTransformer
+
+            logger.info(f"Loading embedding model: {name}")
+            _embedding_models[name] = SentenceTransformer(name)
+            logger.info("Embedding model loaded.")
+        return _embedding_models[name]
+
+
 class RAGPipeline:
     """
     RAG (Retrieval-Augmented Generation) pipeline for document Q&A.
+
+    Each object holds one document. Create one per user or request.
 
     Pipeline: Text → Chunking → Embedding (MiniLM) → FAISS Index → Retrieval → Ollama LLM → Answer
     """
@@ -52,11 +73,7 @@ class RAGPipeline:
     def embedding_model(self):
         """Lazy-load the sentence transformer embedding model."""
         if self._embedding_model is None:
-            from sentence_transformers import SentenceTransformer
-
-            logger.info(f"Loading embedding model: {self.embedding_model_name}")
-            self._embedding_model = SentenceTransformer(self.embedding_model_name)
-            logger.info("Embedding model loaded.")
+            self._embedding_model = _load_embedding_model(self.embedding_model_name)
         return self._embedding_model
 
     # -----------------------------------------------------------------------

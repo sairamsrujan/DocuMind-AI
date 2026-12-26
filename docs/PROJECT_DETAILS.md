@@ -163,7 +163,6 @@ model:
 training:
   epochs: 5                   # Number of training epochs
   learning_rate: 2.0e-5       # AdamW optimizer learning rate
-  train_split: 0.8            # 80% train, 20% validation split
   class_weighted_loss: true   # Weighted CrossEntropy loss for class balance
 
 # Dataset Configuration
@@ -336,7 +335,7 @@ streamlit run app/app.py
 
 Run the REST API server:
 ```bash
-uvicorn api.api:app --host 0.0.0.0 --port 8000
+uvicorn api.api:app --host 127.0.0.1 --port 8000
 ```
 **API Endpoints:**
 - `GET /health` — Check system and module health status.
@@ -381,7 +380,7 @@ pip install -r requirements.txt
 ## 9. Performance Metrics & Benchmarks
 
 ### 9.1 Classification Performance
-- **Accuracy**: ~88–92% validation accuracy across 15 document classes.
+- **Accuracy**: 72.4% ± 2.3% on 1,445 unseen images across 15 document classes.
 - **Inference Time**: 0.4–0.8 seconds per document page on modern CPU.
 - **RAM Footprint**: ~2.5 GB with loaded model weights.
 

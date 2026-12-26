@@ -1,0 +1,8 @@
+[server]
+# Only this computer can open the website. To share it on your network, use "0.0.0.0".
+address = "localhost"
+maxUploadSize = 200
+
+[browser]
+# DocuMind works offline, so no usage statistics are sent
+gatherUsageStats = false

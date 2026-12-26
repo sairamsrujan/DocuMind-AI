@@ -160,6 +160,7 @@ Edit `config.yaml` to customize:
 
 - Tesseract OCR path
 - Model parameters (max token length, batch size)
+- `review_threshold`: below this confidence, the user is asked to check the document type
 - RAG settings (chunk size, top-K, LLM model)
 - Training hyperparameters (epochs, learning rate, train/val split)
 
@@ -170,16 +171,24 @@ Edit `config.yaml` to customize:
 Start the FastAPI backend for programmatic access:
 
 ```bash
-uvicorn api.api:app --host 0.0.0.0 --port 8000
+uvicorn api.api:app --host 127.0.0.1 --port 8000
 ```
+
+Only your own computer can reach it. To share it on a network, set a password first and use `--host 0.0.0.0`:
+
+```bash
+export DOCUMIND_API_KEY="choose-a-long-password"
+```
+
+Callers then send it in the `X-API-Key` header. The upload size limit is in `config.yaml`.
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/api/health` | GET | Health check |
-| `/api/classify` | POST | Classify uploaded file |
+| `/api/classify` | POST | Classify uploaded file (`needs_review` is true when unsure) |
 | `/api/classify-text` | POST | Classify raw text |
-| `/api/extract` | POST | Extract entities from file |
-| `/api/extract-text` | POST | Extract entities from text |
+| `/api/extract` | POST | Extract entities from file (optional `doc_type`, e.g. `invoice`) |
+| `/api/extract-text` | POST | Extract entities from text (optional `doc_type`) |
 | `/api/ask` | POST | Q&A over text |
 
 ---
@@ -190,10 +199,26 @@ uvicorn api.api:app --host 0.0.0.0 --port 8000
 
 | Metric | Value |
 |--------|-------|
-| Classification Accuracy | ~76% (15 categories) |
+| Classification Accuracy | 72.4% ± 2.3% (15 categories, 1,445 unseen images) |
 | Entity Extraction | Sub-second |
 | Q&A Response Time | 2–10 seconds |
 | Hardware | Intel i5 CPU, 8GB RAM (no GPU needed) |
+
+---
+
+### Check the accuracy yourself
+
+Some images are locked away in `evaluation/splits.csv`, and training never uses them.
+
+```bash
+# While you work: compare ideas as often as you like
+python -m evaluation.evaluate --name "what you changed"
+
+# The final exam: only for a finished model
+python -m evaluation.evaluate --split test --name "what you changed"
+```
+
+Every score is added to `evaluation/results.csv`. The first run reads the images with OCR and takes several minutes. This needs the images in `DATASETS/`.
 
 ---
 

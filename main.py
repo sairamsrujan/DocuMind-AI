@@ -297,6 +297,8 @@ def do_parse(file_path: str = "") -> bool:
     preview = text[:1000].replace("\n", "\n  ")
     print(f"  {DIM}── Text Preview (first 1000 chars) ──{RESET}")
     print(f"  {preview}")
+    if not text.strip():
+        warning("No text could be read from this file. It may be blank or too unclear.")
     if len(text) > 1000:
         print(f"  {DIM}… ({len(text) - 1000:,} more characters){RESET}")
     print()
@@ -326,8 +328,8 @@ def do_classify(text: str = "") -> dict | None:
     print("  Classifying …")
 
     try:
-        predicted_class, confidence = clf.predict(text)
         all_scores = clf.predict_with_scores(text)
+        predicted_class, confidence = next(iter(all_scores.items()))
     except Exception as e:
         error(f"Classification failed: {e}")
         return None
@@ -347,7 +349,28 @@ def do_classify(text: str = "") -> dict | None:
     rows = [[cat.replace("_", " ").title(), f"{score:.2%}"] for cat, score in score_items]
     print_table(["Category", "Confidence"], rows)
 
+    if clf.needs_review(confidence):
+        result["class"] = ask_document_type(list(all_scores))
+
     return result
+
+
+def ask_document_type(categories: list) -> str:
+    """Ask the user to check the type. The first category is the best guess."""
+    names = [cat.replace("_", " ").title() for cat in categories]
+    warning(f"I'm not sure about this one. My best guess is {names[0]}.")
+    print()
+    for number, name in enumerate(names, 1):
+        print(f"    [{number}] {name}")
+    print()
+
+    while True:
+        answer = prompt(f"Type a number, or press Enter to keep {names[0]}: ")
+        if not answer:
+            return categories[0]
+        if answer.isdecimal() and 1 <= int(answer) <= len(categories):
+            return categories[int(answer) - 1]
+        warning(f"Please enter a number from 1 to {len(categories)}.")
 
 
 # ═══════════════════════════════════════════════════════════════════════════

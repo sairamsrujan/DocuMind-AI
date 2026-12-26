@@ -39,6 +39,7 @@ class DocumentClassifier:
             _config["model"]["classifier_path"],
         )
         self.max_length = _config["model"].get("max_length", 256)
+        self.review_threshold = _config["model"].get("review_threshold", 0.9)
         self.device = torch.device("cpu")
 
         self.model = None
@@ -173,6 +174,10 @@ class DocumentClassifier:
         # Sort by score descending
         scores = dict(sorted(scores.items(), key=lambda x: x[1], reverse=True))
         return scores
+
+    def needs_review(self, confidence: float) -> bool:
+        """True when the user should check the document type."""
+        return confidence < self.review_threshold
 
     def get_categories(self) -> List[str]:
         """

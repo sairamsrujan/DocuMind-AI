@@ -228,7 +228,6 @@ dataset:
 training:
   epochs: 5
   learning_rate: 2.0e-5
-  train_split: 0.8
 ```
 
 ---
@@ -252,7 +251,7 @@ Start the FastAPI backend to access DocuMind AI programmatically:
 
 ```bash
 source venv/bin/activate
-uvicorn api.api:app --host 0.0.0.0 --port 8000
+uvicorn api.api:app --host 127.0.0.1 --port 8000
 ```
 
 API documentation: http://localhost:8000/docs

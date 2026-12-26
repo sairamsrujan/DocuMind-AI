@@ -194,6 +194,7 @@ def init_session_state():
     defaults = {
         "document_text": None,
         "document_metadata": None,
+        "upload_id": None,
         "classification_result": None,
         "entities": None,
         "chat_history": [],
@@ -231,10 +232,15 @@ def load_extractor():
     return EntityExtractor()
 
 
-@st.cache_resource
 def load_rag_pipeline():
-    """Load the RAG pipeline (cached)."""
-    return RAGPipeline()
+    """Get this visitor's own RAG pipeline.
+
+    It holds the visitor's document, so it must stay in session_state.
+    st.cache_resource would share one document between all visitors.
+    """
+    if st.session_state.rag_pipeline is None:
+        st.session_state.rag_pipeline = RAGPipeline()
+    return st.session_state.rag_pipeline
 
 
 # ---------------------------------------------------------------------------
@@ -324,25 +330,34 @@ def render_upload_tab():
     )
 
     if uploaded_file is not None:
-        # Only re-parse if this is a NEW file (avoid clearing results on reruns)
-        current_name = uploaded_file.name
-        previous_name = (st.session_state.document_metadata or {}).get("filename")
+        # Only parse a NEW upload (avoid clearing results on reruns). Every upload
+        # has its own id, even when the file name is the same as before.
+        if uploaded_file.file_id != st.session_state.upload_id:
+            # Clear the old document first, so it can't be mistaken for this one
+            st.session_state.document_text = None
+            st.session_state.document_metadata = None
+            st.session_state.classification_result = None
+            st.session_state.entities = None
+            st.session_state.chat_history = []
+            st.session_state.rag_indexed = False
 
-        if current_name != previous_name:
             with st.spinner("📖 Parsing document..."):
                 try:
                     text, metadata = parse_uploaded_file(uploaded_file)
-
-                    st.session_state.document_text = text
+                    st.session_state.document_text = text if text.strip() else None
                     st.session_state.document_metadata = metadata
-                    st.session_state.classification_result = None
-                    st.session_state.entities = None
-                    st.session_state.chat_history = []
-                    st.session_state.rag_indexed = False
-
+                    st.session_state.upload_id = uploaded_file.file_id
                 except Exception as e:
                     st.error(f"❌ Failed to parse document: {str(e)}")
                     return
+
+        # Tell the user when nothing could be read, instead of showing nothing
+        if st.session_state.document_text is None:
+            st.warning(
+                "⚠️ No text could be read from this file. "
+                "It may be blank, or the scan may be too unclear."
+            )
+            return
 
         # Always display the current document info
         if st.session_state.document_text:
@@ -413,60 +428,80 @@ def render_classification_tab():
     if st.button("🔍 Classify Document", type="primary", use_container_width=True):
         with st.spinner("🧠 Analyzing document..."):
             try:
-                # Get prediction
-                predicted_class, confidence = classifier.predict(
-                    st.session_state.document_text
-                )
+                scores = classifier.predict_with_scores(st.session_state.document_text)
+                predicted_class, confidence = next(iter(scores.items()))
                 st.session_state.classification_result = {
                     "class": predicted_class,
                     "confidence": confidence,
+                    "scores": scores,
+                    "confirmed": not classifier.needs_review(confidence),
+                    "chosen_by_user": False,
                 }
-
-                # Get all scores
-                all_scores = classifier.predict_with_scores(
-                    st.session_state.document_text
-                )
-
-                # Display main result
-                st.markdown(f"""
-                <div class="classification-result">
-                    <h2>📄 {predicted_class.replace('_', ' ').title()}</h2>
-                    <p>Confidence: {confidence:.1%}</p>
-                </div>
-                """, unsafe_allow_html=True)
-
-                # Display top-5 scores
-                st.markdown("### 📊 Top Classification Scores")
-                
-                # Convert to list and slice safely
-                score_items = list(all_scores.items())
-                top_scores_list = score_items[:5]
-                
-                df = pd.DataFrame(
-                    top_scores_list,
-                    columns=["Category", "Confidence"],
-                )
-                df["Confidence"] = df["Confidence"].apply(lambda x: f"{x:.2%}")
-                st.dataframe(df, use_container_width=True, hide_index=True)
-
-                # Bar chart
-                chart_df = pd.DataFrame(
-                    score_items[:10],
-                    columns=["Category", "Score"],
-                )
-                st.bar_chart(chart_df.set_index("Category"))
-
+                st.session_state.entities = None
             except Exception as e:
                 st.error(f"❌ Classification failed: {str(e)}")
+                return
 
-    elif st.session_state.classification_result:
-        result = st.session_state.classification_result
-        st.markdown(f"""
-        <div class="classification-result">
-            <h2>📄 {result['class'].replace('_', ' ').title()}</h2>
-            <p>Confidence: {result['confidence']:.1%}</p>
-        </div>
-        """, unsafe_allow_html=True)
+    result = st.session_state.classification_result
+    if not result:
+        return
+
+    # Main result
+    detail = (
+        "Chosen by you" if result["chosen_by_user"]
+        else f"Confidence: {result['confidence']:.1%}"
+    )
+    st.markdown(f"""
+    <div class="classification-result">
+        <h2>📄 {pretty_type(result['class'])}</h2>
+        <p>{detail}</p>
+    </div>
+    """, unsafe_allow_html=True)
+
+    render_type_check(result)
+
+    # Scores
+    score_items = list(result["scores"].items())
+    st.markdown("### 📊 Top Classification Scores")
+    df = pd.DataFrame(score_items[:5], columns=["Category", "Confidence"])
+    df["Confidence"] = df["Confidence"].apply(lambda x: f"{x:.2%}")
+    st.dataframe(df, use_container_width=True, hide_index=True)
+
+    chart_df = pd.DataFrame(score_items[:10], columns=["Category", "Score"])
+    st.bar_chart(chart_df.set_index("Category"))
+
+
+def pretty_type(name: str) -> str:
+    """Turn a category name into a label for people."""
+    return name.replace("_", " ").title()
+
+
+def render_type_check(result: dict):
+    """Let the user confirm or change the document type."""
+    if result["confirmed"]:
+        box = st.expander("Wrong type? Change it here")
+    else:
+        st.warning(
+            f"🤔 I'm not sure about this one. My best guess is "
+            f"**{pretty_type(result['class'])}**. Please check the type below."
+        )
+        box = st.container()
+
+    with box:
+        # Most likely types come first
+        options = list(result["scores"])
+        choice = st.selectbox(
+            "Document type",
+            options,
+            index=options.index(result["class"]),
+            format_func=pretty_type,
+        )
+        if st.button("✅ Confirm type"):
+            st.session_state.classification_result = {
+                **result, "class": choice, "confirmed": True, "chosen_by_user": True,
+            }
+            st.session_state.entities = None
+            st.rerun()
 
 
 # ---------------------------------------------------------------------------
@@ -485,9 +520,15 @@ def render_entity_tab():
 
     # Determine document type for specific extraction
     doc_type = None
-    if st.session_state.classification_result:
-        doc_type = st.session_state.classification_result.get("class")
-        st.info(f"📑 Document type detected: **{doc_type}**")
+    result = st.session_state.classification_result
+    if result and result["confirmed"]:
+        doc_type = result["class"]
+        st.info(f"📑 Document type: **{pretty_type(doc_type)}**")
+    elif result:
+        st.warning(
+            f"🤔 I'm not sure this is a **{pretty_type(result['class'])}**. "
+            "Confirm the type in the **Classification** tab to get details for that type."
+        )
 
     if st.button("🔍 Extract Entities", type="primary", use_container_width=True):
         with st.spinner("🔎 Extracting entities..."):
