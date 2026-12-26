@@ -23,8 +23,9 @@ class DocumentClassifier:
     """
     RoBERTa-based document classifier for 15 document categories.
 
-    Uses a fine-tuned RoBERTa model to classify documents into categories
-    such as invoice, email, resume, memo, etc.
+    Uses fine-tuned RoBERTa to classify documents into categories such as
+    invoice, email, resume, memo, etc. When config.yaml names a second model,
+    both read the document and their scores are averaged.
     """
 
     def __init__(self, model_path: Optional[str] = None):
@@ -32,63 +33,66 @@ class DocumentClassifier:
         Initialize the classifier.
 
         Args:
-            model_path: Path to the saved model directory. If None, uses config default.
+            model_path: Use only the model in this folder. If None, uses the
+                models named in config.yaml.
         """
-        self.model_path = model_path or os.path.join(
-            os.path.dirname(os.path.dirname(__file__)),
-            _config["model"]["classifier_path"],
-        )
+        root = os.path.dirname(os.path.dirname(__file__))
+        if model_path:
+            self.model_paths = [model_path]
+        else:
+            names = [_config["model"]["classifier_path"], _config["model"].get("second_classifier_path")]
+            self.model_paths = [os.path.join(root, name) for name in names if name]
         self.max_length = _config["model"].get("max_length", 256)
         self.review_threshold = _config["model"].get("review_threshold", 0.9)
         self.device = torch.device("cpu")
 
-        self.model = None
-        self.tokenizer = None
+        self.models = []  # one (tokenizer, model, label names) for each model in use
         self.label_map = {}
-        self.id_to_label = {}
         self.is_loaded = False
 
         self._load_model()
 
     def _load_model(self):
-        """Load the trained model, tokenizer, and label map."""
-        try:
-            # Check if model files exist
-            if not os.path.exists(self.model_path):
-                logger.warning(
-                    f"Model directory not found: {self.model_path}. "
-                    "Run the training script first."
-                )
-                return
+        """Load every model that is present. One is enough to work."""
+        found = []
+        for path in self.model_paths:
+            try:
+                loaded = self._load_one(path)
+            except Exception as e:
+                logger.error(f"Failed to load classifier from {path}: {e}")
+                continue
+            if loaded:
+                found.append(path)
+                self.models.append(loaded)
 
-            # Load label map
-            label_map_path = os.path.join(self.model_path, "label_map.yaml")
-            if os.path.exists(label_map_path):
-                with open(label_map_path, "r") as f:
-                    self.label_map = yaml.safe_load(f)
-                self.id_to_label = {v: k for k, v in self.label_map.items()}
-            else:
-                logger.warning("label_map.yaml not found in model directory.")
-                return
-
-            # Load tokenizer
-            self.tokenizer = AutoTokenizer.from_pretrained(self.model_path)
-
-            # Load model
-            self.model = AutoModelForSequenceClassification.from_pretrained(
-                self.model_path
-            )
-            self.model.to(self.device)
-            self.model.eval()
-
-            self.is_loaded = True
+        self.model_paths = found
+        self.is_loaded = bool(self.models)
+        if self.is_loaded:
             logger.info(
-                f"Classifier loaded successfully with {len(self.label_map)} categories."
+                f"Classifier loaded with {len(self.models)} model(s) and "
+                f"{len(self.label_map)} categories."
             )
 
-        except Exception as e:
-            logger.error(f"Failed to load classifier: {e}")
-            self.is_loaded = False
+    def _load_one(self, path: str):
+        """Load the tokenizer, model and label names from one folder."""
+        label_map_path = os.path.join(path, "label_map.yaml")
+        if not os.path.exists(label_map_path):
+            logger.warning(f"No trained model in {path}. Run the training script first.")
+            return None
+
+        with open(label_map_path, "r") as f:
+            label_map = yaml.safe_load(f)
+        if self.models and set(label_map) != set(self.label_map):
+            logger.warning(f"The model in {path} knows different document types, so it is not used.")
+            return None
+
+        tokenizer = AutoTokenizer.from_pretrained(path)
+        model = AutoModelForSequenceClassification.from_pretrained(path)
+        model.to(self.device)
+        model.eval()
+
+        self.label_map = self.label_map or label_map
+        return tokenizer, model, {v: k for k, v in label_map.items()}
 
     def predict(self, text: str) -> Tuple[str, float]:
         """
@@ -103,37 +107,11 @@ class DocumentClassifier:
         Raises:
             RuntimeError: If the model is not loaded.
         """
-        if not self.is_loaded:
-            raise RuntimeError(
-                "Classifier model not loaded. Please run the training script first."
-            )
-
-        # Tokenize
-        inputs = self.tokenizer(
-            text,
-            return_tensors="pt",
-            max_length=self.max_length,
-            truncation=True,
-            padding=True,
-        )
-        inputs = {k: v.to(self.device) for k, v in inputs.items()}
-
-        # Inference
-        with torch.no_grad():
-            outputs = self.model(**inputs)
-            logits = outputs.logits
-            probabilities = torch.softmax(logits, dim=-1)
-
-        # Get prediction
-        predicted_id = torch.argmax(probabilities, dim=-1).item()
-        confidence = probabilities[0][predicted_id].item()
-        predicted_label = self.id_to_label.get(predicted_id, f"unknown_{predicted_id}")
-
-        return predicted_label, confidence
+        return next(iter(self.predict_with_scores(text).items()))
 
     def predict_with_scores(self, text: str) -> Dict[str, float]:
         """
-        Get classification scores for all categories.
+        Get classification scores for all categories, highest first.
 
         Args:
             text: The document text to classify.
@@ -149,31 +127,22 @@ class DocumentClassifier:
                 "Classifier model not loaded. Please run the training script first."
             )
 
-        # Tokenize
-        inputs = self.tokenizer(
-            text,
-            return_tensors="pt",
-            max_length=self.max_length,
-            truncation=True,
-            padding=True,
-        )
-        inputs = {k: v.to(self.device) for k, v in inputs.items()}
+        scores = dict.fromkeys(self.label_map, 0.0)
+        for tokenizer, model, names in self.models:
+            inputs = tokenizer(
+                text,
+                return_tensors="pt",
+                max_length=self.max_length,
+                truncation=True,
+                padding=True,
+            )
+            inputs = {k: v.to(self.device) for k, v in inputs.items()}
+            with torch.no_grad():
+                probabilities = torch.softmax(model(**inputs).logits, dim=-1)[0]
+            for i, probability in enumerate(probabilities.tolist()):
+                scores[names[i]] += probability / len(self.models)
 
-        # Inference
-        with torch.no_grad():
-            outputs = self.model(**inputs)
-            logits = outputs.logits
-            probabilities = torch.softmax(logits, dim=-1)
-
-        # Build score dict
-        scores = {}
-        for idx in range(probabilities.shape[-1]):
-            label = self.id_to_label.get(idx, f"unknown_{idx}")
-            scores[label] = probabilities[0][idx].item()
-
-        # Sort by score descending
-        scores = dict(sorted(scores.items(), key=lambda x: x[1], reverse=True))
-        return scores
+        return dict(sorted(scores.items(), key=lambda x: x[1], reverse=True))
 
     def needs_review(self, confidence: float) -> bool:
         """True when the user should check the document type."""

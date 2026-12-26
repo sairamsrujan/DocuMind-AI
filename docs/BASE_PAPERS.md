@@ -35,7 +35,7 @@ This is the **most important base paper** for your project. Your entire document
 **How it's used in your project:**
 - `pipeline/classifier.py` — Loads the fine-tuned RoBERTa model
 - `train/train_classifier.py` — Fine-tunes `roberta-base` with a sequence classification head
-- Achieves 72.4% accuracy on 1,445 unseen images
+- Achieves 77.9% accuracy on 1,445 unseen images, with two fine-tuned models averaged
 
 ---
 

@@ -191,7 +191,9 @@ python train/train_classifier.py
 
 Training takes **2–3 hours on CPU** (for ~1,575 images at 75 per category).
 
-The trained model is saved to `models/classifier/`.
+The trained model is saved to `models/classifier/`. An existing model is never overwritten.
+
+To add a second model, train again with `--out models/classifier_2`. The app then averages both.
 
 ---
 

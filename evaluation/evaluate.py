@@ -150,7 +150,7 @@ def main():
     )
     parser.add_argument("--split", choices=["val", "test"], default="val")
     parser.add_argument("--name", required=True, help="a short note about this model")
-    parser.add_argument("--model", help="model folder (default: the one in config.yaml)")
+    parser.add_argument("--model", help="score only the model in this folder (default: what the app uses)")
     args = parser.parse_args()
 
     from pipeline.classifier import DocumentClassifier
@@ -167,8 +167,10 @@ def main():
     result = score(rows, classifier.review_threshold)
     print_report(result, rows)
 
-    weights = Path(classifier.model_path) / "model.safetensors"
-    model_id = hashlib.sha256(weights.read_bytes()).hexdigest()[:8]
+    model_id = "+".join(
+        hashlib.sha256((Path(path) / "model.safetensors").read_bytes()).hexdigest()[:8]
+        for path in classifier.model_paths
+    )
     save_result(args.split, args.name, model_id, result)
     print(f"Saved to {RESULTS_FILE.relative_to(HERE.parent)}")
 

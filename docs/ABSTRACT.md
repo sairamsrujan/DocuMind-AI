@@ -12,7 +12,7 @@ The system integrates three core capabilities:
 
 3. **Retrieval-Augmented Generation (RAG) Q&A** combining sentence-transformer embeddings (all-MiniLM-L6-v2), FAISS vector indexing, and a locally-hosted Qwen2:1.5b language model via Ollama to enable natural language question answering over document content.
 
-The system achieves 72.4% classification accuracy on 1,445 unseen images, sub-second entity extraction, and 2-5 second question answering response times, all running on an Intel i5 CPU with 8GB RAM. The Streamlit-based web interface provides an intuitive user experience for document upload, classification visualization, entity display, and interactive Q&A.
+The system achieves 77.9% classification accuracy on 1,445 unseen images by averaging two fine-tuned RoBERTa models, sub-second entity extraction, and 2-5 second question answering response times, all running on an Intel i5 CPU with 8GB RAM. The Streamlit-based web interface provides an intuitive user experience for document upload, classification visualization, entity display, and interactive Q&A.
 
 ## Keywords
 

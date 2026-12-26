@@ -315,6 +315,55 @@ UNSURE = fake_classifier(Resume=0.05, budget=0.55, invoice=0.40)
 SURE = fake_classifier(Resume=0.01, budget=0.02, invoice=0.97)
 
 
+class TwoModelTests(unittest.TestCase):
+    """Two tiny models with fixed answers stand in for the trained ones."""
+
+    def classifier(self, *models, missing=()):
+        import torch
+
+        def load_one(clf, path):
+            if path in missing:
+                return None
+            names, scores = models[int(path)]
+            clf.label_map = clf.label_map or {name: i for i, name in enumerate(names)}
+            logits = torch.log(torch.tensor([scores]))
+            return (lambda text, **_: {}), (lambda **_: mock.Mock(logits=logits)), dict(enumerate(names))
+
+        config = {"model": {"classifier_path": "0", "second_classifier_path": "1", "max_length": 512}}
+        with mock.patch("pipeline.classifier._config", config), \
+                mock.patch("pipeline.classifier.os.path.join", lambda *parts: parts[-1]), \
+                mock.patch.object(DocumentClassifier, "_load_one", load_one):
+            return DocumentClassifier()
+
+    def test_scores_are_averaged_by_name(self):
+        # The second model lists its types in another order
+        clf = self.classifier((["Memo", "invoice"], [0.6, 0.4]), (["invoice", "Memo"], [0.9, 0.1]))
+        scores = clf.predict_with_scores("text")
+        self.assertEqual(list(scores), ["invoice", "Memo"])
+        self.assertAlmostEqual(scores["invoice"], 0.65, places=5)
+        self.assertAlmostEqual(scores["Memo"], 0.35, places=5)
+        self.assertEqual(clf.predict("text"), ("invoice", scores["invoice"]))
+
+    def test_works_when_the_second_model_is_missing(self):
+        clf = self.classifier((["Memo", "invoice"], [0.6, 0.4]), missing=("1",))
+        self.assertTrue(clf.is_loaded)
+        self.assertEqual(clf.predict("text")[0], "Memo")
+        self.assertAlmostEqual(clf.predict("text")[1], 0.6, places=5)
+
+    def test_not_loaded_when_both_are_missing(self):
+        clf = self.classifier(missing=("0", "1"))
+        self.assertFalse(clf.is_loaded)
+        with self.assertRaises(RuntimeError):
+            clf.predict("text")
+
+    def test_a_named_folder_is_used_alone(self):
+        with mock.patch.object(DocumentClassifier, "_load_one", return_value=None):
+            clf = DocumentClassifier.__new__(DocumentClassifier)
+            with mock.patch.object(DocumentClassifier, "_load_model"):
+                clf.__init__("some/folder")
+        self.assertEqual(clf.model_paths, ["some/folder"])
+
+
 class ReviewLimitTests(unittest.TestCase):
     def test_low_confidence_needs_a_check(self):
         clf = SURE()

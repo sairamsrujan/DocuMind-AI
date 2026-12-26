@@ -146,6 +146,7 @@ DocuMind-AI/
 │   └── rag.py                # RAG pipeline (FAISS + Ollama)
 ├── train/train_classifier.py # Model training script
 ├── models/classifier/        # Saved model files (after training)
+├── models/classifier_2/      # Optional second model, see Configuration
 ├── DATASETS/                 # Training data (user-provided)
 ├── test_samples/             # Test PDFs organized by category
 ├── config.yaml               # Configuration
@@ -160,9 +161,10 @@ Edit `config.yaml` to customize:
 
 - Tesseract OCR path
 - Model parameters (max token length, batch size)
+- `second_classifier_path`: a second trained model. Both read each document and their scores are averaged, which is more accurate but uses about 0.4 GB more memory. The app also works with one model.
 - `review_threshold`: below this confidence, the user is asked to check the document type
 - RAG settings (chunk size, top-K, LLM model)
-- Training hyperparameters (epochs, learning rate, train/val split)
+- Training hyperparameters (epochs, learning rate)
 
 ---
 
@@ -199,7 +201,7 @@ Callers then send it in the `X-API-Key` header. The upload size limit is in `con
 
 | Metric | Value |
 |--------|-------|
-| Classification Accuracy | 72.4% ± 2.3% (15 categories, 1,445 unseen images) |
+| Classification Accuracy | 77.9% ± 2.1% (15 categories, 1,445 unseen images, two models together) |
 | Entity Extraction | Sub-second |
 | Q&A Response Time | 2–10 seconds |
 | Hardware | Intel i5 CPU, 8GB RAM (no GPU needed) |

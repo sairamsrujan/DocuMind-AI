@@ -8,9 +8,12 @@ tesseract:
 # Model Configuration
 model:
   classifier_path: "models/classifier"
+  # Both models read each document and their scores are averaged.
+  # Leave this empty ("") to use one model: 0.4 GB less memory, but less accurate.
+  second_classifier_path: "models/classifier_2"
   max_length: 512
   # Below this confidence, the user is asked to check the document type.
-  # On the locked test set, answers at 0.9 or above were right about 94% of the time.
+  # On the locked test set, answers at 0.9 or above were right about 95% of the time.
   review_threshold: 0.9
   batch_size: 8
 

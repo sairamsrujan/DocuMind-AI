@@ -156,8 +156,9 @@ The training corpus is compiled from two benchmark document datasets:
 # Model Configuration
 model:
   classifier_path: "models/classifier"
+  second_classifier_path: "models/classifier_2"  # Optional, scores are averaged
   max_length: 512             # Token sequence length
-  batch_size: 4               # CPU-optimized batch size
+  batch_size: 8               # Documents per training step
 
 # Training Configuration
 training:
@@ -168,7 +169,7 @@ training:
 # Dataset Configuration
 dataset:
   path: "DATASETS"
-  samples_per_category: 200   # Configurable samples per class (up to 3,000 total)
+  samples_per_category: 500   # Configurable samples per class (up to 7,500 total)
   augmentation: true          # Text augmentation enabled
 ```
 
@@ -261,7 +262,7 @@ dataset:
 | Method | Return Type | Description |
 |--------|-------------|-------------|
 | `__init__(model_path)` | `None` | Loads model weights, tokenizer, and `label_map.yaml` onto CPU/GPU device. |
-| `predict(text)` | `Tuple[str, float]` | Returns top predicted category and confidence probability score. |
+| `predict(text)` | `Tuple[str, float]` | Returns top predicted category and confidence probability score (averaged when two models are used). |
 | `predict_with_scores(text)` | `Dict[str, float]` | Returns probability distribution across all 15 document categories. |
 | `get_categories()` | `List[str]` | Returns list of all supported category names. |
 
@@ -299,10 +300,10 @@ dataset:
 **Pipeline Workflow:**
 1. Traverses `DATASETS/` directory containing 15 category folders.
 2. Performs OCR parsing on scanned document images via Tesseract.
-3. Splitting into 80% training and 20% validation sets using stratified sampling.
+3. Uses the fixed training, validation and test images listed in `evaluation/splits.csv`.
 4. Tokenizes text inputs using RoBERTa Byte-Pair Encoding (`max_length: 512`).
 5. Fine-tunes model with AdamW optimizer, linear learning rate warm-up, and class-weighted loss.
-6. Saves final model artifacts to `models/classifier/`.
+6. Saves the best model to `models/classifier/`, or to the folder given with `--out`.
 
 ---
 
@@ -380,7 +381,7 @@ pip install -r requirements.txt
 ## 9. Performance Metrics & Benchmarks
 
 ### 9.1 Classification Performance
-- **Accuracy**: 72.4% ± 2.3% on 1,445 unseen images across 15 document classes.
+- **Accuracy**: 77.9% ± 2.1% on 1,445 unseen images across 15 document classes, with two models averaged (72.4% with the first model alone).
 - **Inference Time**: 0.4–0.8 seconds per document page on modern CPU.
 - **RAM Footprint**: ~2.5 GB with loaded model weights.
 
