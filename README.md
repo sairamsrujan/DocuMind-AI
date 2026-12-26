@@ -25,23 +25,25 @@ An end-to-end, **fully offline** document intelligence system powered by RoBERTa
 ## 🏗️ Architecture
 
 ```
-                    ┌──────────────────────┐
-                    │   Streamlit Web UI   │
-                    │   (4 tabs)           │
-                    └──────────┬───────────┘
-                               │
-                    ┌──────────▼───────────┐
-                    │   Document Parser    │
-                    │   PDF · EML · DOCX   │
-                    │   Images (OCR)       │
-                    └──────────┬───────────┘
-                               │
-              ┌────────────────┼────────────────┐
-              │                │                │
-     ┌────────▼──────┐  ┌─────▼──────┐  ┌──────▼────────┐
-     │  Classifier   │  │  Entity    │  │  RAG Pipeline │
-     │  (RoBERTa)    │  │  Extractor │  │  FAISS + LLM  │
-     └───────────────┘  └────────────┘  └───────────────┘
+  ┌──────────────────────┐     ┌────────────────────────┐
+  │   Terminal CLI       │     │   Streamlit Web UI     │
+  │   python main.py     │     │   streamlit run app.py │
+  └──────────┬───────────┘     └──────────┬─────────────┘
+             │                            │
+             └──────────┬─────────────────┘
+                        │  (same backend)
+             ┌──────────▼───────────┐
+             │   Document Parser    │
+             │   PDF · EML · DOCX   │
+             │   Images (OCR)       │
+             └──────────┬───────────┘
+                        │
+        ┌───────────────┼────────────────┐
+        │               │                │
+   ┌────▼────────┐ ┌────▼──────┐  ┌──────▼────────┐
+   │  Classifier │ │  Entity   │  │  RAG Pipeline │
+   │  (RoBERTa)  │ │  Extractor│  │  FAISS + LLM  │
+   └─────────────┘ └───────────┘  └───────────────┘
 ```
 
 ---
@@ -102,15 +104,30 @@ Expected duration: ~2–3 hours on CPU for 1,575 images.
 ### Run the Application
 
 ```bash
-# Terminal 1: Start Ollama
+# Start Ollama (required for Q&A feature)
 ollama serve
+```
 
-# Terminal 2: Run the Streamlit app
+#### Option A — Terminal Mode (no browser needed)
+
+```bash
+source venv/bin/activate
+python main.py
+```
+
+An interactive menu lets you parse, classify, extract entities, and ask questions — all inside the terminal.
+
+#### Option B — Web UI Mode
+
+```bash
 source venv/bin/activate
 streamlit run app/app.py
 ```
 
 - **Streamlit UI**: http://localhost:8501
+
+> **Both modes call the same `pipeline/` backend, so accuracy and results are identical.**
+
 - **FastAPI docs**: http://localhost:8000/docs (optional — run `uvicorn api.api:app --port 8000`)
 
 ---
@@ -119,6 +136,7 @@ streamlit run app/app.py
 
 ```
 DocuMind-AI/
+├── main.py                   # ★ Terminal CLI entry point (python main.py)
 ├── app/app.py                # Streamlit web application (4 tabs)
 ├── api/api.py                # FastAPI REST backend
 ├── pipeline/

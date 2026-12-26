@@ -1,0 +1,18 @@
+stateDiagram-v2
+    [*] --> Document_Uploaded
+    Document_Uploaded --> Parse_Document
+    Parse_Document --> Check_File_Type
+    state Check_File_Type {
+        [*] --> ImageOrPDF
+        ImageOrPDF --> Run_OCR_Engine: Requires Visual Parsing
+        ImageOrPDF --> Extract_Text_Directly: Text Based File
+    }
+    Check_File_Type --> NLP_Processing
+    state NLP_Processing {
+        [*] --> Classify_Doc
+        [*] --> Extract_Entities
+        [*] --> Generate_Embeddings
+    }
+    NLP_Processing --> Aggregate_Pipeline_Results
+    Aggregate_Pipeline_Results --> Render_Streamlit_UI
+    Render_Streamlit_UI --> [*]

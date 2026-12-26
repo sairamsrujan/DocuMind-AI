@@ -315,7 +315,7 @@ def render_sidebar():
 def render_upload_tab():
     """Render the document upload tab."""
     st.markdown("## 📤 Upload Document")
-    st.markdown("Upload a **PDF** or **EML** file to get started.")
+    st.markdown("Upload a document to get started.")
 
     uploaded_file = st.file_uploader(
         "Upload a document", 

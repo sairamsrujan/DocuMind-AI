@@ -1,0 +1,40 @@
+classDiagram
+    class StreamlitApp {
+        +run()
+        +render_ui()
+        -manage_session_state()
+    }
+    class FastAPIApp {
+        +classify_endpoint()
+        +extract_endpoint()
+        +ask_question_endpoint()
+        +health_check()
+    }
+    class DocumentParser {
+        +parse_pdf(file) String
+        +parse_image(file) String
+        +parse_docx(file) String
+        -run_tesseract_ocr(image) String
+    }
+    class Classifier {
+        -roberta_model
+        -tokenizer
+        +predict_category(text) String
+        +train_model(dataset_path)
+    }
+    class EntityExtractor {
+        -regex_patterns
+        +extract_entities(text) Dict
+    }
+    class RAGPipeline {
+        -faiss_vector_store
+        -ollama_qwen_llm
+        -embedding_model
+        +create_index(text_chunks)
+        +query_context(question) String
+    }
+    StreamlitApp --> FastAPIApp : Uses via HTTP
+    FastAPIApp --> DocumentParser : Depends on
+    FastAPIApp --> Classifier : Depends on
+    FastAPIApp --> EntityExtractor : Depends on
+    FastAPIApp --> RAGPipeline : Depends on

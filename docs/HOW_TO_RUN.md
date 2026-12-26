@@ -114,6 +114,13 @@ source venv/bin/activate
 # Launch the app
 streamlit run app/app.py
 ```
+# Terminal mode (what your ma'am wants)
+python main.py
+
+# Web UI mode (still available)
+streamlit run app/app.py
+
+
 
 
 The app will open at **http://localhost:8501**.

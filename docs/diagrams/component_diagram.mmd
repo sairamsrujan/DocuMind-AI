@@ -1,0 +1,24 @@
+flowchart TD
+    subgraph Client Tier
+        UI[Streamlit Web Client]
+    end
+    subgraph Service Tier
+        API[FastAPI Endpoints]
+    end
+    subgraph Processing Tier
+        Parser[Text/OCR Extractor]
+        Classifier[RoBERTa Classifier Module]
+        NER[Rule-based NER Module]
+        RAG[Qwen LLM Generative Module]
+    end
+    subgraph Storage Tier
+        VDB[(FAISS Vector DB)]
+        Model[(Model Weights - Local)]
+    end
+    UI -->|REST/JSON| API
+    API --> Parser
+    API --> Classifier
+    API --> NER
+    API --> RAG
+    Classifier -.-> Model
+    RAG <--> VDB

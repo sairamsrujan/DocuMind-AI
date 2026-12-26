@@ -28,6 +28,8 @@ from tqdm import tqdm
 # Setup paths
 # ---------------------------------------------------------------------------
 PROJECT_ROOT = Path(__file__).resolve().parent
+if not (PROJECT_ROOT / "config.yaml").exists():
+    PROJECT_ROOT = PROJECT_ROOT.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 CONFIG_PATH = PROJECT_ROOT / "config.yaml"
