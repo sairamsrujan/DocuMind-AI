@@ -1,11 +1,9 @@
 from pathlib import Path
-import os
 import sys
 
 import numpy as np
 import matplotlib.pyplot as plt
 import pandas as pd
-import yaml
 
 from sklearn.metrics import (
     accuracy_score,
@@ -13,7 +11,6 @@ from sklearn.metrics import (
     confusion_matrix,
     precision_recall_fscore_support,
 )
-from sklearn.model_selection import train_test_split
 
 
 def main():
@@ -21,7 +18,7 @@ def main():
     if str(root) not in sys.path:
         sys.path.insert(0, str(root))
 
-    from train.train_classifier import load_dataset, config
+    from evaluation.evaluate import categories, read_texts
     from pipeline.classifier import DocumentClassifier
 
     try:
@@ -32,28 +29,11 @@ def main():
     except Exception:
         has_sns = False
 
-    default_samples = config["dataset"].get("samples_per_category", 75)
-    samples_per_category = int(os.environ.get("DOCUMIND_SAMPLES_PER_CATEGORY", default_samples))
-    val_fraction = 0.2
-    random_state = 42
-
-    dataset_path = root / config["dataset"].get("path", "DATASETS")
-    if not dataset_path.exists():
-        raise FileNotFoundError(f"Dataset directory not found: {dataset_path}")
-
-    texts, labels, label_map = load_dataset(str(dataset_path), samples_per_category)
-    id_to_label = {v: k for k, v in label_map.items()}
-    class_names = [id_to_label[i] for i in range(len(label_map))]
-
-    _, val_texts, _, val_y = train_test_split(
-        texts,
-        labels,
-        test_size=val_fraction,
-        random_state=random_state,
-        stratify=labels,
-    )
-
-    y_true = [id_to_label[i] for i in val_y]
+    # The locked test set: images the model has never been trained on
+    rows = read_texts("test")
+    class_names = categories()
+    y_true = [category for category, _, _ in rows]
+    val_texts = [text for _, _, text in rows]
 
     clf = DocumentClassifier()
     if not clf.is_loaded:

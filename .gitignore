@@ -29,7 +29,7 @@ Desktop.ini
 *~
 
 # Project Artifacts (generated, not tracked)
-models/classifier/
+models/
 DATASETS/
 test_results.csv
 *.log
@@ -39,3 +39,6 @@ test_results.csv
 
 # Gemini
 .gemini/
+
+# Saved OCR text for scoring
+evaluation/.cache/
