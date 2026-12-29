@@ -6,13 +6,13 @@ The increasing volume of organizational documents—invoices, emails, memos, rep
 
 The system integrates three core capabilities:
 
-1. **Automated Document Classification** using a fine-tuned RoBERTa (Robustly Optimized BERT Pretraining Approach) transformer model, trained on a combined dataset of RVL-CDIP and Tobacco3482 spanning 15 document categories with 200 samples per category.
+1. **Automated Document Classification** using a fine-tuned RoBERTa (Robustly Optimized BERT Pretraining Approach) transformer model, trained on RVL-CDIP and Tobacco3482 with up to 1,000 samples for each of 15 document categories, and then on real modern pages (RVL-CDIP-N) and computer-written practice documents.
 
 2. **Rule-Based Entity Extraction** employing regex patterns and context-aware heuristics to extract structured information including dates, monetary amounts, email addresses, phone numbers, and document-specific entities such as invoice numbers, email headers, and resume fields.
 
 3. **Retrieval-Augmented Generation (RAG) Q&A** combining sentence-transformer embeddings (all-MiniLM-L6-v2), FAISS vector indexing, and a locally-hosted Qwen2:1.5b language model via Ollama to enable natural language question answering over document content.
 
-The system achieves 77.9% classification accuracy on 1,445 unseen images by averaging two fine-tuned RoBERTa models, sub-second entity extraction, and 2-5 second question answering response times, all running on an Intel i5 CPU with 8GB RAM. The Streamlit-based web interface provides an intuitive user experience for document upload, classification visualization, entity display, and interactive Q&A.
+The system achieves 94.2% classification accuracy on 501 unseen modern pages of 12 types and 89.1% on 1,445 unseen old scans of all 15 types, by combining a fine-tuned RoBERTa model, which reads the words, with a small DINOv2 model, which looks at the page, sub-second entity extraction, and 2-5 second question answering response times, all running on an Intel i5 CPU with 8GB RAM. The Streamlit-based web interface provides an intuitive user experience for document upload, classification visualization, entity display, and interactive Q&A.
 
 ## Keywords
 

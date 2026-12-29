@@ -213,7 +213,7 @@ def load_dataset(dataset_path: str, samples_per_category: int = 75, split: str =
         files += image_files
         file_labels += [label_map[category]] * len(image_files)
 
-    for text, label in zip(read_files(files), file_labels):
+    for text, label in zip(read_files(files, older_is_fine=split == "train"), file_labels):
         # Nearly empty pages teach nothing, but they still count when scoring
         if split != "train" or len(text.strip()) > 10:
             texts.append(text)
@@ -227,7 +227,7 @@ def load_dataset(dataset_path: str, samples_per_category: int = 75, split: str =
 # Training
 # ---------------------------------------------------------------------------
 
-def train_model(out: Path = None):
+def train_model(out: Path = None, epochs: int = None):
     """Main training function. Saves the best model to `out`."""
     logger.info("=" * 60)
     logger.info("DocuMind AI - Document Classifier Training")
@@ -237,7 +237,7 @@ def train_model(out: Path = None):
     model_name = "roberta-base"
     max_length = config["model"].get("max_length", 256)
     batch_size = config["model"].get("batch_size", 4)
-    epochs = config["training"].get("epochs", 3)
+    epochs = epochs or config["training"].get("epochs", 3)
     learning_rate = config["training"].get("learning_rate", 2e-5)
     samples_per_category = config["dataset"].get("samples_per_category", 75)
     dataset_path = PROJECT_ROOT / config["dataset"].get("path", "DATASETS")
@@ -439,4 +439,6 @@ if __name__ == "__main__":
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--out", type=Path, help="folder for the new model")
-    train_model(parser.parse_args().out)
+    parser.add_argument("--epochs", type=int, help="how often to go through the images (default: config.yaml)")
+    args = parser.parse_args()
+    train_model(args.out, args.epochs)

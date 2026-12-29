@@ -17,17 +17,16 @@ import yaml
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-import requests as http_requests
 
 # Add project root to path
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-from pipeline.parser import parse_uploaded_file
+from pipeline.parser import first_page_picture, parse_uploaded_file
 from pipeline.classifier import DocumentClassifier
 from pipeline.extractor import EntityExtractor
-from pipeline.rag import RAGPipeline
+from pipeline.rag import RAGPipeline, ollama_is_running
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -107,7 +106,7 @@ class QuestionRequest(BaseModel):
 
 
 def read_upload(file: UploadFile) -> tuple:
-    """Return the text and metadata of an uploaded file, or a clear error."""
+    """Return the text, metadata and bytes of an uploaded file, or a clear error."""
     content = file.file.read(MAX_UPLOAD_BYTES + 1)
     if len(content) > MAX_UPLOAD_BYTES:
         limit = MAX_UPLOAD_BYTES // (1024 * 1024)
@@ -125,7 +124,7 @@ def read_upload(file: UploadFile) -> tuple:
 
     if not text.strip():
         raise HTTPException(status_code=400, detail="No text could be extracted from the file.")
-    return text, metadata
+    return text, metadata, content
 
 
 def check_doc_type(doc_type: Optional[str]) -> Optional[str]:
@@ -149,17 +148,10 @@ def check_doc_type(doc_type: Optional[str]) -> Optional[str]:
 def health_check():
     """Health-check endpoint."""
     classifier = get_classifier()
-    ollama_ok = False
-    try:
-        r = http_requests.get("http://localhost:11434/api/tags", timeout=2)
-        ollama_ok = r.status_code == 200
-    except Exception:
-        pass
-
     return {
         "status": "ok",
         "classifier_loaded": classifier.is_loaded,
-        "ollama_connected": ollama_ok,
+        "ollama_connected": ollama_is_running(),
     }
 
 
@@ -170,9 +162,9 @@ def classify_file(file: UploadFile = File(...)):
     if not classifier.is_loaded:
         raise HTTPException(status_code=503, detail="Classifier model not trained.")
 
-    text, metadata = read_upload(file)
+    text, metadata, content = read_upload(file)
 
-    all_scores = classifier.predict_with_scores(text)
+    all_scores = classifier.predict_with_scores(text, first_page_picture(content, file.filename or ""), metadata)
     category, confidence = next(iter(all_scores.items()))
 
     return {
@@ -209,10 +201,10 @@ def extract_entities(
     Send doc_type (for example "invoice") to also get details for that type.
     """
     doc_type = check_doc_type(doc_type)
-    text, metadata = read_upload(file)
+    text, metadata, content = read_upload(file)
 
     extractor = get_extractor()
-    entities = extractor.extract_all(text, doc_type)
+    entities = extractor.extract_all(text, doc_type, content, file.filename or "upload")
     return {"filename": file.filename, "entities": entities, "metadata": metadata}
 
 

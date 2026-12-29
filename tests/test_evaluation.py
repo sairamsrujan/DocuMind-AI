@@ -5,7 +5,12 @@ Run from the project folder:
     python -m unittest tests.test_evaluation -v
 """
 
+import csv
 import hashlib
+import json
+import random
+import re
+import shutil
 import sys
 import tempfile
 import unittest
@@ -13,10 +18,12 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from unittest import mock
 
+from PIL import Image
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from evaluation import splits
+from evaluation import evaluate_own, splits
 from evaluation.evaluate import score
 
 
@@ -74,7 +81,7 @@ class TrainingTests(unittest.TestCase):
             def names(split):
                 with mock.patch.object(
                     train_classifier, "read_files",
-                    side_effect=lambda files: [f"text of {f.name}" for f in files],
+                    side_effect=lambda files, older_is_fine: [f"text of {f.name}" for f in files],
                 ):
                     texts, _, _ = train_classifier.load_dataset(folder, 1000, split=split)
                 return {t.replace("text of ", "") for t in texts}
@@ -97,6 +104,96 @@ class TrainingTests(unittest.TestCase):
         self.assertEqual(sorted(order), list(range(1003)))
 
 
+class RealPagesTests(unittest.TestCase):
+    """The parts of the real modern pages, in public_splits.csv."""
+
+    def setUp(self):
+        from evaluation import evaluate_modern
+
+        self.modern = evaluate_modern
+        data = evaluate_modern.SPLITS_FILE.read_text(encoding="utf-8").splitlines()
+        self.rows = list(csv.DictReader(data))
+        pages = {row["page"]: Path(row["type"]) / f"{row['page']}.jpg" for row in self.rows}
+        patch = mock.patch.object(evaluate_modern, "all_pages", return_value=pages)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_every_page_has_one_part(self):
+        parts = [self.modern.pages_for(part) for part in ("learn", "check", "exam")]
+        self.assertEqual([len(part) for part in parts], [252, 249, 501])
+        self.assertEqual(len(set().union(*parts)), 1002)
+
+    def test_a_changed_file_is_refused(self):
+        with mock.patch.object(self.modern, "LOCKED_SHA256", "another"), self.assertRaisesRegex(RuntimeError, "has changed"):
+            self.modern.pages_for("exam")
+
+    def test_training_never_sees_the_exam(self):
+        from train import train_modern
+
+        seen = []
+        with mock.patch.object(train_modern, "read_files", side_effect=lambda paths: seen.extend(paths) or ["a long text"] * len(paths)), \
+                mock.patch.object(self.modern, "FOLDER", PROJECT_ROOT):
+            for part in re.findall(r'real_pages\("(\w+)"\)', Path(train_modern.__file__).read_text(encoding="utf-8")):
+                train_modern.real_pages(part)
+        self.assertEqual(len(seen), 252 + 249)
+        self.assertFalse(set(seen) & set(self.modern.pages_for("exam")))
+
+    def test_pages_that_look_or_read_alike_stay_together(self):
+        with tempfile.TemporaryDirectory() as folder:
+            paths = []
+            for i, (left, top) in enumerate(((10, 10), (11, 10), (150, 200))):
+                page = Image.new("L", (300, 400), 255)
+                page.paste(0, (left, top, left + 100, top + 120))
+                paths.append(Path(folder) / f"{i}.png")
+                page.save(paths[-1])
+            self.assertEqual(len(set(self.modern._alike(paths, ["", "", ""]))), 2)
+            text = "the quick brown fox jumps over the lazy dog and then runs away from the angry farmer"
+            self.assertEqual(len(set(self.modern._alike(paths[1:], [text, text + " today"]))), 1)
+
+
+class SavedTextTests(unittest.TestCase):
+    def test_old_readings_are_only_used_for_training(self):
+        from evaluation import evaluate
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(evaluate, "CACHE_DIR", Path(folder)):
+            page = Path(folder) / "page.png"
+            page.write_bytes(b"a page")
+            key = evaluate._md5(page)
+            older, newest = (Path(folder) / f"ocr-{version}.jsonl" for version in (evaluate.CACHE_VERSION - 1, evaluate.CACHE_VERSION))
+            older.write_text(json.dumps([key, "old reading"]) + "\n")
+            self.assertEqual(evaluate.read_files([page], older_is_fine=True), ["old reading"])
+            with mock.patch.object(evaluate, "Pool") as pool:
+                pool.return_value.__enter__.return_value.imap_unordered.return_value = [(key, "new reading")]
+                self.assertEqual(evaluate.read_files([page]), ["new reading"])
+            self.assertEqual(evaluate.read_files([page], older_is_fine=True), ["new reading"])
+
+
+class PracticeTests(unittest.TestCase):
+    """The modern practice documents."""
+
+    def test_every_type_gets_the_same_number(self):
+        from train.make_modern import KINDS, plan
+
+        jobs = plan(20)
+        self.assertEqual(Counter(job["type"] for job in jobs), {name: 20 for name in KINDS})
+        self.assertEqual(jobs, plan(20))  # the same every time, so it can go on after a stop
+        kinds = {part: {(job["type"], job["kind"]) for job in jobs if job["part"] == part} for part in ("train", "val")}
+        self.assertFalse(kinds["train"] & kinds["val"])
+        self.assertFalse([job for job in jobs if "{" in job["prompt"]])
+
+    def test_markdown_is_removed_but_not_the_lines(self):
+        from train.make_modern import clean
+
+        self.assertEqual(clean("## Costs\n| Item | Plan |\n|---|---|\n| **Rent** | 100 |\n"), "Costs\nItem   Plan\nRent   100")
+
+    def test_the_varied_documents_keep_some_text(self):
+        from train.make_modern import KINDS, vary
+
+        for name in KINDS:
+            for seed in range(30):
+                self.assertGreater(len(vary(name, "A line of text here\n" * 12, random.Random(seed))), 30)
+
+
 class ScoreTests(unittest.TestCase):
     def test_each_type_counts_the_same(self):
         # 9 of 10 letters right, 0 of 1 memos right
@@ -105,6 +202,53 @@ class ScoreTests(unittest.TestCase):
         self.assertAlmostEqual(result["accuracy"], 0.45)
         self.assertAlmostEqual(result["asks_user"], 1 / 11)
         self.assertAlmostEqual(result["accuracy_when_sure"], 0.9)
+
+
+class AnswerTests(unittest.TestCase):
+    def test_other_ways_to_say_an_answer(self):
+        from evaluation.evaluate_search import is_answer
+
+        row = {"answer": "Total due: $23,300.00", "short": "$23,300 / 23,300 dollars"}
+        for said, right in {
+            "The total is **$23,300.00**.": True, "$23,300": True, "23,300 dollars": True,
+            "$23,300.50": False, "$123,300": False, "I cannot find it": False,
+        }.items():
+            with self.subTest(said):
+                self.assertEqual(is_answer(said, row), right)
+        self.assertFalse(is_answer("In 2018", {"answer": "18 engineers", "short": "18"}))
+
+
+class OwnDocumentsTests(unittest.TestCase):
+    """Scoring your own documents, sorted into folders."""
+
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder)
+
+    def add(self, name):
+        path = self.folder / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(b"x")
+
+    def test_the_folder_names_are_the_types(self):
+        for name in ("INVOICE/a.pdf", "letter/b.png", "letter/notes.xyz", "loose.pdf", ".hidden/c.pdf"):
+            self.add(name)
+        found = [(name, path.name) for name, path in evaluate_own.read_types(self.folder, ["invoice", "Letter"])]
+        self.assertEqual(sorted(found), [("Letter", "b.png"), ("invoice", "a.pdf")])
+
+    def test_files_that_can_not_be_read_are_named(self):
+        for name in ("invoice/a.pdf", "invoice/IMG_1.HEIC", "invoice/.DS_Store", "READ ME FIRST.txt"):
+            self.add(name)
+        self.assertEqual(evaluate_own.left_out(self.folder), ["invoice/IMG_1.HEIC"])
+
+    def test_a_wrong_folder_name_is_explained(self):
+        self.add("bills/a.pdf")
+        with self.assertRaisesRegex(SystemExit, "bills"):
+            evaluate_own.read_types(self.folder, ["invoice", "Letter"])
+
+    def test_an_empty_folder_is_explained(self):
+        with self.assertRaisesRegex(SystemExit, "No documents"):
+            evaluate_own.read_types(self.folder, ["invoice"])
 
 
 if __name__ == "__main__":

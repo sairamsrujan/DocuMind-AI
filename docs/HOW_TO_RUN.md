@@ -20,7 +20,7 @@
 | Classification Model | RoBERTa (fine-tuned via HuggingFace Transformers) |
 | Embeddings | sentence-transformers/all-MiniLM-L6-v2 |
 | Vector Store | FAISS (Facebook AI Similarity Search) |
-| LLM | Ollama (qwen2:1.5b — runs locally) |
+| LLM | Ollama (qwen2:1.5b or qwen2.5:7b — runs locally) |
 | OCR | Tesseract OCR |
 | Web UI | Streamlit |
 | Language | Python 3.10+ |
@@ -40,10 +40,31 @@ DocuMind-AI/
 │   ├── parser.py              # PDF / EML / DOCX / Image parsing
 │   ├── classifier.py          # RoBERTa document classifier
 │   ├── extractor.py           # Rule-based entity extraction
+│   ├── invoice.py             # Invoice number and total from scanned pages
+│   ├── dates.py               # Finds the date of an invoice among all dates
+│   ├── items.py               # Items of an invoice, if they add up
+│   ├── highlight.py           # Marks on a scan where the details were found
+│   ├── look.py                # The model that looks at the page
+│   ├── clues.py               # Slides, email files and title pages
+│   ├── meaning.py             # Types for Hindi, Telugu and other languages
+│   ├── vision.py              # Asks a model that can see for a missing total
+│   ├── computer.py            # Light or better mode
+│   ├── get_models.py          # Downloads the trained models
+│   ├── budget.py              # Period, items and total of a budget
+│   ├── page.py                # Words of a scanned page and where they are
+│   ├── folder.py              # One line about every document in a folder
+│   ├── library.py             # Questions about a whole folder
+│   ├── india.py               # Amounts in words, GSTIN, PAN and IFSC
+│   ├── languages.py           # Recognises and reads Hindi and Telugu scans
+│   ├── mac_reader.py          # Text reader built into macOS
 │   └── rag.py                 # RAG pipeline (FAISS + Ollama)
 ├── train/
 │   ├── __init__.py
-│   └── train_classifier.py    # Model training script
+│   ├── train_classifier.py    # Trains a model on old scans
+│   ├── train_modern.py        # Teaches it modern documents
+│   ├── make_modern.py         # Writes modern practice documents
+│   ├── train_look.py          # Trains the model that looks at the page
+│   └── train_meaning.py       # Types for Hindi, Telugu and other languages
 ├── models/
 │   └── classifier/            # Trained model (after training)
 ├── DATASETS/                  # Training datasets (user-provided)
@@ -73,35 +94,40 @@ python3 --version
 # Install Tesseract OCR (required for training)
 brew install tesseract
 
+# Optional: language files, for Telugu scans (and for Hindi on other computers)
+brew install tesseract-lang
+# On Ubuntu or Debian:  sudo apt install tesseract-ocr-hin tesseract-ocr-tel
+
 # Install Ollama (required for Q&A feature)
 # Download from: https://ollama.com/download
 # Or via Homebrew:
 brew install ollama
 ```
 
-### Step 2: Setup Virtual Environment
+### Step 2: Install DocuMind
 
 ```bash
-cd ~/Desktop/Projects/DocuMind-AI
-
-# Create virtual environment
-python3 -m venv venv
-
-# Activate it
-source venv/bin/activate
-
-# Install dependencies
-pip install -r requirements.txt
+bash install.sh
 ```
 
-### Step 3: Start Ollama & Pull Model
+It makes the virtual environment, gets the Python packages and the trained models, and says which answer model fits your computer. You can run it again at any time: what is there is kept.
+
+### Step 3: Get a model for answers
+
+DocuMind looks at the memory of your computer and chooses **light mode** (8 GB) or **better mode** (16 GB or more). `mode` in `config.yaml` changes that.
 
 ```bash
 # Start the Ollama server (in a separate terminal)
 ollama serve
 
-# Pull the Q&A model
+# Light mode
 ollama pull qwen2:1.5b
+
+# Better mode
+ollama pull qwen2.5:7b
+
+# Better mode, optional: finds totals on bad scans of invoices
+ollama pull qwen3-vl:4b-instruct
 ```
 
 ### Step 4: Run the Application
@@ -111,17 +137,19 @@ ollama pull qwen2:1.5b
 cd ~/Desktop/Projects/DocuMind-AI
 source venv/bin/activate
 
-# Launch the app
+# Launch the app (or simply: bash start.sh)
 streamlit run app/app.py
-```
-# Terminal mode (what your ma'am wants)
+
+# Terminal mode
 python main.py
 
-# Web UI mode (still available)
-streamlit run app/app.py
+# A whole folder: one line per document in documind_results.csv
+python main.py --folder ~/Documents/bills
 
+# Ask a question about all documents of a folder (needs Ollama for a written answer)
+python main.py --folder ~/Documents/bills --ask "How much did we pay for paper?"
 
-
+```
 
 The app will open at **http://localhost:8501**.
 
@@ -148,8 +176,9 @@ The app will open at **http://localhost:8501**.
 1. Upload a document first
 2. The document is automatically indexed using FAISS
 3. Type your question in the chat box
-4. The RAG pipeline retrieves relevant chunks and generates an answer via Ollama
-> ⚠️ **Note:** Requires Ollama to be running with the `qwen2:1.5b` model pulled.
+4. The RAG pipeline finds the best passages by meaning and by exact words, and generates an answer via Ollama
+5. Open "Source Chunks" to see the passages and their pages
+> ⚠️ **Note:** Requires Ollama to be running with one of the models from step 3.
 
 ---
 
@@ -193,7 +222,14 @@ Training takes **2–3 hours on CPU** (for ~1,575 images at 75 per category).
 
 The trained model is saved to `models/classifier/`. An existing model is never overwritten.
 
-To add a second model, train again with `--out models/classifier_2`. The app then averages both.
+To teach a trained model modern documents too:
+
+```bash
+python train/make_modern.py                      # writes practice documents, needs Ollama
+python train/train_modern.py --start models/classifier --out models/modern
+```
+
+The app uses the model that `classifier_path` in `config.yaml` names.
 
 ---
 
@@ -208,9 +244,9 @@ tesseract:
 
 # Model settings
 model:
-  classifier_path: "models/classifier"
-  max_length: 256
-  batch_size: 4
+  classifier_path: "models/modern"
+  max_length: 512
+  batch_size: 8
 
 # RAG settings
 rag:
@@ -218,13 +254,13 @@ rag:
   chunk_size: 500
   chunk_overlap: 50
   top_k: 3
-  llm_model: "qwen2:1.5b"
+  llm_model: "auto"
   ollama_url: "http://localhost:11434"
 
 # Dataset settings
 dataset:
   path: "DATASETS"
-  samples_per_category: 200
+  samples_per_category: 1000
 
 # Training settings
 training:
@@ -241,7 +277,7 @@ training:
 | `ModuleNotFoundError` | Make sure venv is activated: `source venv/bin/activate` |
 | Tesseract not found | Install: `brew install tesseract` |
 | Ollama not connected | Run `ollama serve` in a separate terminal |
-| Classifier "Not trained" | Run `python train/train_classifier.py` after adding datasets |
+| Classifier "Not trained" | Run `python -m pipeline.get_models` to get the trained models |
 | Port 8501 in use | Kill existing: `lsof -ti:8501 | xargs kill` then relaunch |
 | Slow first load | Embedding model downloads on first use (~90MB) — be patient |
 

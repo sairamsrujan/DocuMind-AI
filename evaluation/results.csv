@@ -4,3 +4,16 @@ date,split,name,model,images,accuracy,margin,asks_user,accuracy_when_sure
 2026-12-27,val,"Second model (roberta-base, up to 500 images per type)",771b6538,1420,0.7553,0.0246,0.2570,0.8938
 2026-12-27,val,First and second model together (scores averaged),c8644bd4+771b6538,1420,0.7740,0.0231,0.4437,0.9430
 2026-12-27,test,First and second model together (scores averaged),c8644bd4+771b6538,1445,0.7793,0.0215,0.4339,0.9462
+2026-12-27,val,"First and second model together, sideways pages turned upright",c8644bd4+771b6538,1420,0.7787,0.0230,0.4204,0.9417
+2026-12-28,val,"First and third model together (third: up to 1,000 images per type, upright text)",c8644bd4+c37b0647,1420,0.8007,0.0228,0.4092,0.9487
+2026-12-28,test,"First and third model together (third: up to 1,000 images per type, upright text)",c8644bd4+c37b0647,1445,0.8224,0.0200,0.4125,0.9552
+2026-12-28,val,"Words and look: first and third text model, and a small picture model (DINOv2, 4 rounds) for pages it knows",c8644bd4+c37b0647+71c50a27,1420,0.8807,0.0192,0.2465,0.9748
+2026-12-28,test,"Words and look: first and third text model, and a small picture model (DINOv2, 4 rounds) for pages it knows",c8644bd4+c37b0647+71c50a27,1445,0.8988,0.0160,0.2512,0.9704
+2026-12-29,modern-check,Before learning modern documents,c8644bd4+c37b0647+71c50a27,249,0.8817,0.0448,0.3173,1.0000
+2026-12-29,modern-exam,Before learning modern documents,c8644bd4+c37b0647+71c50a27,501,0.9185,0.0268,0.3393,0.9940
+2026-12-29,modern-check,Small pages enlarged before reading,c8644bd4+c37b0647+71c50a27,249,0.8613,0.0489,0.3574,0.9938
+2026-12-29,val,"Same models, small pages enlarged before reading",c8644bd4+c37b0647+71c50a27,1420,0.8800,0.0193,0.2324,0.9706
+2026-12-29,modern-check,With the model for modern documents,c8644bd4+c37b0647+b895798c+71c50a27,249,0.9166,0.0383,0.1647,0.9904
+2026-12-29,modern-check,"One text model that also learned modern pages, and the look",b895798c+71c50a27,249,0.9503,0.0311,0.1566,0.9905
+2026-12-29,modern-exam,"One text model that also learned modern pages, and the look",b895798c+71c50a27,501,0.9420,0.0248,0.1557,0.9811
+2026-12-29,test,"One text model that also learned modern pages, and the look",b895798c+71c50a27,1445,0.8907,0.0166,0.2478,0.9641

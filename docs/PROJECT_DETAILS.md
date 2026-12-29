@@ -51,7 +51,7 @@ Built for standard enterprise hardware without GPU or cloud dependencies, suppor
 │  │                           RAG PIPELINE                                    │  │
 │  │  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌───────────────┐  │  │
 │  │  │   Chunking   │─▶│ Embeddings   │─▶│ FAISS Index  │─▶│ Local Ollama  │  │  │
-│  │  │ (500 chars)  │  │ (all-MiniLM) │  │  (Flat L2)   │  │ (Qwen2:1.5b)  │  │  │
+│  │  │ (500 chars)  │  │ (all-MiniLM) │  │ + word search│  │ (Qwen2:1.5b)  │  │  │
 │  │  └──────────────┘  └──────────────┘  └──────────────┘  └───────────────┘  │  │
 │  └───────────────────────────────────────────────────────────────────────────┘  │
 └─────────────────────────────────────┬───────────────────────────────────────────┘
@@ -91,7 +91,8 @@ Built for standard enterprise hardware without GPU or cloud dependencies, suppor
 | Entity Category | Detection Engine | Extracted Fields / Examples |
 |-----------------|------------------|-----------------------------|
 | **General Entities** | Regex Pattern Matching | Dates (`2024-01-15`), Amounts (`$1,500.00`), Emails (`user@domain.com`), Phones (`+1-555-0199`) |
-| **Invoices** | Document-Specific Extractor | Invoice Number (`INV-2024-001`), Total Amount, Due Date, Vendor |
+| **Invoices** | Document-Specific Extractor | Invoice Number (`INV-2024-001`), Total Amount checked by adding up, Due Date, Vendor |
+| **Budgets** | Document-Specific Extractor | Period, Unit (such as thousands), Table of Items, Final Total checked by adding up |
 | **Emails** | Email Header Parser | From, To, Subject, Date, Body |
 | **Resumes** | Pattern & Keyword Extractor | Candidate Name, Email, Phone, Technical Skills, Experience Keywords |
 | **Letters** | Structural Parser | Sender Name, Recipient Name, Date, Salutation |
@@ -103,13 +104,14 @@ Built for standard enterprise hardware without GPU or cloud dependencies, suppor
 |-------|----------------------|-----------------------|
 | **Text Chunking** | Custom Overlapping Chunker | 500 characters chunk size, 50 characters overlap |
 | **Embeddings** | `sentence-transformers/all-MiniLM-L6-v2` | Dense 384-dimensional vector embeddings |
-| **Vector Store** | FAISS (`faiss-cpu`) | IndexFlatL2 for exact L2 distance similarity retrieval |
-| **LLM Inference** | Ollama local server | `qwen2:1.5b` (1.5B parameters, 4-bit quantized GGUF) |
+| **Vector Store** | FAISS (`faiss-cpu`) | IndexFlatIP on normalised vectors (cosine similarity) |
+| **Word Search** | BM25 | Finds names, codes and amounts by their exact words |
+| **LLM Inference** | Ollama local server | `qwen2:1.5b` in light mode, `qwen2.5:7b` in better mode (4-bit quantized GGUF) |
 | **Context Retrieval** | Top-K Similarity Search | Retrieves top 3 most relevant document chunks per prompt |
 
 **RAG Workflow:**
 ```
-User Prompt ──▶ Text Embedding ──▶ FAISS Search ──▶ Top 3 Chunks Retrieved ──▶ Context Injection ──▶ Ollama LLM Response
+User Prompt ──▶ Text Embedding ──▶ FAISS and Word Search ──▶ Top 3 Chunks Retrieved ──▶ Context Injection ──▶ Ollama LLM Response
 ```
 
 ### 3.4 Document Parsing
@@ -155,8 +157,9 @@ The training corpus is compiled from two benchmark document datasets:
 ```yaml
 # Model Configuration
 model:
-  classifier_path: "models/classifier"
-  second_classifier_path: "models/classifier_2"  # Optional, scores are averaged
+  classifier_path: "models/modern"
+  second_classifier_path: ""  # Optional, scores are averaged
+  look_path: "models/look"    # Optional, looks at scans and photos
   max_length: 512             # Token sequence length
   batch_size: 8               # Documents per training step
 
@@ -192,6 +195,18 @@ dataset:
 │   ├── 📄 parser.py                 # Document Parsing engine (PDF, EML, Image, TXT)
 │   ├── 📄 classifier.py             # RoBERTa-based Document Classifier
 │   ├── 📄 extractor.py              # Rule-Based Entity Extractor
+│   ├── 📄 invoice.py                # Invoice Number and Total from Scanned Pages
+│   ├── 📄 dates.py                  # Finds the Date of an Invoice among All Dates
+│   ├── 📄 items.py                  # Items of an Invoice, if They Add Up
+│   ├── 📄 highlight.py              # Marks on a Scan Where the Details Were Found
+│   ├── 📄 look.py                   # The Model that Looks at the Page
+│   ├── 📄 budget.py                 # Period, Items and Total of a Budget
+│   ├── 📄 page.py                   # Words of a Scanned Page and Where They Are
+│   ├── 📄 folder.py                 # One Line about Every Document in a Folder
+│   ├── 📄 library.py                # Questions about a Whole Folder
+│   ├── 📄 india.py                  # Amounts in Words, GSTIN, PAN and IFSC
+│   ├── 📄 languages.py              # Recognises and Reads Hindi and Telugu Scans
+│   ├── 📄 mac_reader.py             # Text Reader Built into macOS
 │   └── 📄 rag.py                    # RAG Pipeline (Chunker, Embeddings, FAISS, Ollama)
 │
 ├── 📁 train/
@@ -251,7 +266,7 @@ dataset:
 | `parse_pdf_bytes(bytes, filename)` | Raw bytes, filename | `(text, metadata)` | Processes uploaded PDF file streams in web/API interfaces. |
 | `parse_eml(file_path)` | EML file path | `(text, metadata)` | Parses email files, extracting headers, body text, and attachments info. |
 | `parse_eml_bytes(bytes, filename)` | EML bytes | `(text, metadata)` | Stream processor for email uploads. |
-| `parse_image(file_path)` | Image file path | `(text, metadata)` | Performs Tesseract OCR text extraction on scanned document images. |
+| `parse_image(file_path)` | Image file path | `(text, metadata)` | Performs Tesseract OCR text extraction on scanned document images. Sideways and upside-down pages are turned upright. |
 | `parse_document(file_path)` | File path | `(text, metadata)` | Universal handler: Auto-detects file format extension and dispatches parser. |
 | `parse_uploaded_file(bytes, filename)`| File stream | `(text, metadata)` | Universal stream handler for web/API file uploads. |
 
@@ -272,12 +287,13 @@ dataset:
 
 | Method | Target Scope | Extracted Attributes |
 |--------|--------------|----------------------|
-| `extract_all(text, doc_type)` | Complete Document | Aggregates all general and document-specific extracted entities. |
+| `extract_all(text, doc_type, file_bytes, filename)` | Complete Document | Aggregates all general and document-specific extracted entities. With the file, scanned invoices and all budgets are read a second time. |
 | `_extract_dates(text)` | General Text | Extracts standard dates (`YYYY-MM-DD`, `Month DD, YYYY`). |
 | `_extract_amounts(text)` | General Text | Extracts monetary figures with currency codes/symbols (`$`, `USD`, `EUR`). |
 | `_extract_emails(text)` | General Text | Extracts RFC-compliant email address strings. |
 | `_extract_phones(text)` | General Text | Extracts local and international phone number formats. |
 | `_extract_invoice_entities(text)` | Invoices | Invoice number, total amount, due date, vendor names. |
+| `_extract_budget_entities(text, file_bytes, filename)` | Budgets | Period, unit, final total, and the table of items. |
 | `_extract_email_entities(text)` | Emails | From, To, Subject, Date, body summary. |
 | `_extract_resume_entities(text)` | Resumes | Candidate name, contact details, technical skills, education. |
 | `_extract_letter_entities(text)` | Letters | Sender name, recipient, date, salutation. |
@@ -289,8 +305,8 @@ dataset:
 
 | Method | Parameters | Description |
 |--------|------------|-------------|
-| `index_document(text)` | `text: str` | Chunks text, computes embeddings using `all-MiniLM-L6-v2`, and populates FAISS L2 index. |
-| `retrieve(query, top_k)` | `query: str, top_k: int` | Searches FAISS index for top-K matching text chunks. |
+| `index_document(text, page_starts)` | `text: str, page_starts: list` | Chunks text, computes embeddings using `all-MiniLM-L6-v2`, fills the FAISS index and counts words. Remembers the page of each chunk. |
+| `retrieve(query, top_k)` | `query: str, top_k: int` | Finds the top-K chunks by meaning and by exact words. |
 | `generate_answer(query, context)`| `query: str, context: List[str]` | Constructs prompt with context chunks and calls local Ollama LLM (`qwen2:1.5b`). |
 | `query(question)` | `question: str` | End-to-end execution: Retrieve context and generate answer. |
 | `clear()` | `None` | Resets and clears indexed FAISS vector store and document cache. |
@@ -316,7 +332,9 @@ Run the terminal-based interactive CLI:
 python main.py
 ```
 **Features:**
-- Interactive menu for single file processing, batch directory parsing, and live Q&A.
+- Interactive menu for single files, whole folders, and live Q&A.
+- `python main.py --folder PATH` reads a whole folder into a CSV file.
+- `python main.py --folder PATH --ask "..."` answers a question from all documents of a folder.
 - System status diagnostic screen checking loaded classifier, entity extractor, and Ollama connection status.
 - Colored outputs with tabulated metadata and confidence scores.
 
@@ -381,7 +399,7 @@ pip install -r requirements.txt
 ## 9. Performance Metrics & Benchmarks
 
 ### 9.1 Classification Performance
-- **Accuracy**: 77.9% ± 2.1% on 1,445 unseen images across 15 document classes, with two models averaged (72.4% with the first model alone).
+- **Accuracy**: 94.2% ± 2.5% on 501 unseen modern pages of 12 types, and 89.1% ± 1.7% on 1,445 unseen old scans of all 15 types, with one text model and a small picture model (72.4% on the old scans with the first model).
 - **Inference Time**: 0.4–0.8 seconds per document page on modern CPU.
 - **RAM Footprint**: ~2.5 GB with loaded model weights.
 

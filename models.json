@@ -1,0 +1,26 @@
+{
+  "address": "https://github.com/sairamsrujan/DocuMind-AI/releases/download/models-v1",
+  "models": [
+    {
+      "name": "modern",
+      "main": "model.safetensors",
+      "file": "modern.zip",
+      "bytes": 232353075,
+      "sha256": "017470aae7bbc4fb0d859770d9b0c3568357f1b5dfa38e752953a729e42609be"
+    },
+    {
+      "name": "look",
+      "main": "model.safetensors",
+      "file": "look.zip",
+      "bytes": 41005859,
+      "sha256": "22ef64da6ed09eb2a6101801b6dbafaf89e7ea1ca81de9c410d8a7e880c44dc5"
+    },
+    {
+      "name": "meaning",
+      "main": "meaning.json",
+      "file": "meaning.zip",
+      "bytes": 64531,
+      "sha256": "0e9ab333821bef2c5bd655c66088de0d5bfca5f9e2f4c251a8112305d4215545"
+    }
+  ]
+}

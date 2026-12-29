@@ -9,12 +9,12 @@ accelerate>=0.21.0
 faiss-cpu>=1.7.4
 
 # Document Parsing
-pypdf>=3.17.0
+pypdf>=5.0.0
 Pillow>=10.4.0
-pytesseract>=0.3.10
+pytesseract>=0.3.13
 
 # Web UI
-streamlit>=1.35.0
+streamlit>=1.54.0
 
 # CLI Terminal
 colorama>=0.4.6

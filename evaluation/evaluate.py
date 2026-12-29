@@ -24,10 +24,14 @@ from pathlib import Path
 
 from tqdm import tqdm
 
-from evaluation.splits import files_for, read_splits
+from evaluation.splits import DATASET_DIR, files_for, read_splits
 
 HERE = Path(__file__).resolve().parent
 CACHE_DIR = HERE / ".cache"
+# Raise this number when the app starts to read images differently, so that text
+# saved by the old version is not used. Version 2 turns sideways pages upright,
+# version 3 enlarges small pages.
+CACHE_VERSION = 3
 RESULTS_FILE = HERE / "results.csv"
 
 
@@ -47,19 +51,23 @@ def _ocr(item):
     return md5, parse_document(path)[0]
 
 
-def read_files(files: list) -> list:
+def read_files(files: list, older_is_fine: bool = False) -> list:
     """Return the text of each file, exactly as the app would read it.
 
-    Text is saved in evaluation/.cache, so each image is only read once.
+    Text is saved in evaluation/.cache, so each image is only read once. With
+    `older_is_fine`, text saved by an older version of the app is used too. That is
+    good enough for training, where reading all images again would take hours.
     """
     key = {f: _md5(f) for f in files}
 
     CACHE_DIR.mkdir(exist_ok=True)
-    cache_file = CACHE_DIR / "ocr.jsonl"
+    cache_file = CACHE_DIR / f"ocr-{CACHE_VERSION}.jsonl"
     texts = {}
-    if cache_file.exists():
-        with open(cache_file, encoding="utf-8") as f:
-            texts = dict(json.loads(line) for line in f)
+    versions = range(1 if older_is_fine else CACHE_VERSION, CACHE_VERSION + 1)
+    for saved in (CACHE_DIR / f"ocr-{version}.jsonl" for version in versions):
+        if saved.exists():
+            with open(saved, encoding="utf-8") as f:
+                texts.update(json.loads(line) for line in f)
 
     todo = list({key[f]: str(f) for f in files if key[f] not in texts}.items())
     if todo:
@@ -144,6 +152,18 @@ def save_result(split: str, name: str, model_id: str, result: dict):
         ])
 
 
+def report_and_save(split: str, name: str, classifier, rows: list):
+    """Print the score of [(true type, predicted type, confidence), ...] and add it to results.csv."""
+    result = score(rows, classifier.review_threshold)
+    print_report(result, rows)
+    model_id = "+".join(
+        hashlib.sha256((Path(path) / "model.safetensors").read_bytes()).hexdigest()[:8]
+        for path in classifier.model_paths
+    )
+    save_result(split, name, model_id, result)
+    print(f"Saved to {RESULTS_FILE.relative_to(HERE.parent)}")
+
+
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -154,25 +174,19 @@ def main():
     args = parser.parse_args()
 
     from pipeline.classifier import DocumentClassifier
+    from pipeline.parser import first_page_picture
 
     classifier = DocumentClassifier(args.model)
     if not classifier.is_loaded:
         raise SystemExit("No trained model found. Run: python train/train_classifier.py")
 
     rows = []
-    for category, _, text in tqdm(read_texts(args.split), desc="Classifying"):
-        predicted, confidence = classifier.predict(text)
+    for category, file, text in tqdm(read_texts(args.split), desc="Classifying"):
+        page = first_page_picture((DATASET_DIR / category / file).read_bytes(), file) if classifier.look else None
+        predicted, confidence = classifier.predict(text, page)
         rows.append((category, predicted, confidence))
 
-    result = score(rows, classifier.review_threshold)
-    print_report(result, rows)
-
-    model_id = "+".join(
-        hashlib.sha256((Path(path) / "model.safetensors").read_bytes()).hexdigest()[:8]
-        for path in classifier.model_paths
-    )
-    save_result(args.split, args.name, model_id, result)
-    print(f"Saved to {RESULTS_FILE.relative_to(HERE.parent)}")
+    report_and_save(args.split, args.name, classifier, rows)
 
 
 if __name__ == "__main__":

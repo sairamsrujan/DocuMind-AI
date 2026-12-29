@@ -2,12 +2,15 @@
 DocuMind AI — Interactive Terminal Application
 Offline Document Intelligence: Classification · Entity Extraction · RAG Q&A
 
-Run:  python main.py
+Run:  python main.py                                  (menu)
+      python main.py --folder ~/Documents/bills       (read a whole folder)
+      python main.py --folder ~/Documents/bills --ask "How much did we pay for paper?"
 
 This CLI calls the SAME pipeline/ backend as the Streamlit web app,
 so all results (accuracy, entities, Q&A answers) are identical.
 """
 
+import argparse
 import os
 import sys
 import logging
@@ -34,7 +37,6 @@ try:
 except ImportError:
     tabulate = None  # fallback: plain print
 
-import requests
 
 # ── Setup logging (INFO to console) ──────────────────────────────────────
 logging.basicConfig(
@@ -146,11 +148,9 @@ def get_rag():
 
 def check_ollama() -> bool:
     """Return True if Ollama is reachable."""
-    try:
-        r = requests.get("http://localhost:11434/api/tags", timeout=2)
-        return r.status_code == 200
-    except Exception:
-        return False
+    from pipeline.rag import ollama_is_running
+
+    return ollama_is_running()
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -213,7 +213,9 @@ def print_menu():
     {BRIGHT}[3]{RESET}  🔎  Extract Entities
     {BRIGHT}[4]{RESET}  💬  Ask Questions (RAG Q&A)
     {BRIGHT}[5]{RESET}  🔄  Full Pipeline  (Parse → Classify → Extract → Q&A)
-    {BRIGHT}[6]{RESET}  ❌  Exit
+    {BRIGHT}[6]{RESET}  📁  Read a Whole Folder  (one line per document, as a CSV file)
+    {BRIGHT}[7]{RESET}  📚  Ask a Whole Folder    (answers from all its documents)
+    {BRIGHT}[8]{RESET}  ❌  Exit
 {CYAN}{LINE}{RESET}
 """)
 
@@ -224,6 +226,7 @@ def print_menu():
 
 state = {
     "document_text": None,
+    "document_path": None,
     "document_metadata": None,
     "classification_result": None,
     "entities": None,
@@ -270,6 +273,7 @@ def do_parse(file_path: str = "") -> bool:
         return False
 
     state["document_text"] = text
+    state["document_path"] = file_path
     state["document_metadata"] = metadata
     state["classification_result"] = None
     state["entities"] = None
@@ -328,7 +332,14 @@ def do_classify(text: str = "") -> dict | None:
     print("  Classifying …")
 
     try:
-        all_scores = clf.predict_with_scores(text)
+        from pipeline.parser import first_page_picture
+
+        page, metadata, path = None, None, state.get("document_path")
+        if text == state.get("document_text") and path and os.path.isfile(path):
+            metadata = state.get("document_metadata")
+            with open(path, "rb") as f:
+                page = first_page_picture(f.read(), path)
+        all_scores = clf.predict_with_scores(text, page, metadata)
         predicted_class, confidence = next(iter(all_scores.items()))
     except Exception as e:
         error(f"Classification failed: {e}")
@@ -391,11 +402,18 @@ def do_extract(text: str = "", doc_type: str = None) -> dict | None:
         doc_type = state["classification_result"]["class"]
         info(f"Using detected doc type: {doc_type}")
 
+    # Scanned invoices and budgets are read again from the file itself
+    path = state.get("document_path") or ""
+    file_bytes = None
+    if text == state.get("document_text") and os.path.isfile(path):
+        with open(path, "rb") as f:
+            file_bytes = f.read()
+
     extractor = get_extractor()
     print("  Extracting entities …")
 
     try:
-        entities = extractor.extract_all(text, doc_type)
+        entities = extractor.extract_all(text, doc_type, file_bytes, path)
     except Exception as e:
         error(f"Entity extraction failed: {e}")
         return None
@@ -409,6 +427,8 @@ def do_extract(text: str = "", doc_type: str = None) -> dict | None:
         ("📧 Email Addresses", "email_addresses"),
         ("📞 Phone Numbers", "phone_numbers"),
     ]
+    if entities.get("tax_and_bank_numbers"):  # only in Indian documents
+        common_fields.append(("🏦 Tax and Bank Numbers", "tax_and_bank_numbers"))
 
     for label, key in common_fields:
         values = entities.get(key, [])
@@ -429,8 +449,26 @@ def do_extract(text: str = "", doc_type: str = None) -> dict | None:
         if key in entities and entities[key]:
             section_label = key.replace("_entities", "").title()
             print(f"  {BRIGHT}📑 {section_label}-Specific Entities{RESET}")
-            rows = [[k, str(v)] for k, v in entities[key].items()]
+            from pipeline import invoice as invoices
+
+            details = entities[key]
+            facts = invoices.summary(details) if key == "invoice_entities" else details.items()
+            rows = [[k, str(v)] for k, v in facts]
             print_table(["Entity", "Value"], rows)
+            if details.get("items"):
+                print(f"  {BRIGHT}📦 Items (they add up){RESET}")
+                print_table(["Item", "Quantity", "Price", "Amount"], [list(item.values()) for item in details["items"]])
+
+    budget = entities.get("budget_entities")
+    if budget:
+        from pipeline.budget import summary
+
+        print(f"  {BRIGHT}📑 Budget-Specific Entities{RESET}")
+        print_table(["Entity", "Value"], [list(fact) for fact in summary(budget)])
+        for table in budget.get("tables", []):
+            print_table(table["columns"], table["rows"])
+        if "?" in str(budget):
+            print(f"  {DIM}A \"?\" after an amount means it was hard to read. Please check it on the page.{RESET}\n")
 
     success(f"Extraction complete — {sum(len(v) if isinstance(v, list) else 1 for v in entities.values())} entity groups found.")
     print()
@@ -461,7 +499,9 @@ def do_qa(text: str = ""):
     if not state.get("rag_indexed"):
         print("  Indexing document (loading embedding model on first use) …")
         try:
-            num_chunks = rag.index_document(text)
+            same = text == state.get("document_text")
+            page_starts = (state.get("document_metadata") or {}).get("page_starts") if same else None
+            num_chunks = rag.index_document(text, page_starts)
             if num_chunks == 0:
                 error("No text chunks could be created from this document.")
                 return
@@ -501,11 +541,12 @@ def do_qa(text: str = ""):
         sources = result.get("sources", [])
         if sources:
             print(f"  {DIM}📖 Source Chunks:{RESET}")
-            for i, src in enumerate(sources, 1):
+            pages = result.get("pages") or [""] * len(sources)
+            for i, (src, page) in enumerate(zip(sources, pages), 1):
                 snippet = src[:200].replace("\n", " ")
                 if len(src) > 200:
                     snippet += " …"
-                print(f"    [{i}] {snippet}")
+                print(f"    [{i}] {f'Page {page}: ' if page else ''}{snippet}")
             print()
 
 
@@ -543,16 +584,130 @@ def do_full_pipeline():
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# Option 6: Whole folder
+# ═══════════════════════════════════════════════════════════════════════════
+
+def do_folder(folder: str = "", out: str = "") -> bool:
+    """Read every document in a folder into a CSV file. Returns True if it worked."""
+    heading("📁 Whole Folder")
+
+    folder = os.path.expanduser(folder or prompt("Enter folder path (or 'b' to go back): "))
+    if folder.lower() == "b":
+        return False
+    if not os.path.isdir(folder):
+        error(f"Folder not found: {folder}")
+        return False
+    if not get_classifier().is_loaded:
+        error("Classifier not trained. Run:  python train/train_classifier.py")
+        return False
+    out = os.path.expanduser(out) or os.path.join(folder, "documind_results.csv")
+
+    from pipeline.folder import read_folder
+
+    try:
+        count = read_folder(folder, out, get_classifier(), get_extractor(),
+                            lambda number, total, name: print(f"  [{number}/{total}] {name}"))
+    except KeyboardInterrupt:
+        print()
+        warning("Stopped. Run it again to go on with the rest.")
+        return False
+    except (OSError, ValueError) as e:
+        error(str(e))
+        return False
+
+    print()
+    success(f"{count['read']} documents read. The list is in {out}")
+    if count["skipped"]:
+        info(f"{count['skipped']} were in the list already.")
+    if count["failed"]:
+        warning(f"{count['failed']} could not be read.")
+    if count["check"]:
+        warning(f"Please check {count['check']} of them. The column please_check says why.")
+    print()
+    return True
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Option 7: Ask a whole folder
+# ═══════════════════════════════════════════════════════════════════════════
+
+def do_folder_qa(folder: str = "", question: str = "") -> bool:
+    """Answer questions from all documents in a folder. Returns True if it worked."""
+    heading("📚 Ask a Whole Folder")
+
+    folder = os.path.expanduser(folder or prompt("Enter folder path (or 'b' to go back): "))
+    if folder.lower() == "b":
+        return False
+    if not os.path.isdir(folder):
+        error(f"Folder not found: {folder}")
+        return False
+
+    from pipeline.library import Library
+
+    try:
+        library = Library(folder)
+        count = library.update(lambda number, total, name: print(f"  [{number}/{total}] {name}"))
+    except KeyboardInterrupt:
+        print()
+        warning("Stopped. What was read so far is saved.")
+        return False
+    except OSError as e:
+        error(f"Could not read this folder: {e}")
+        return False
+    success(f"{len(library.files)} documents, {count['read']} of them new or changed.")
+    if count["failed"]:
+        warning(f"{count['failed']} could not be read.")
+    if not library.is_saved:
+        warning("Nothing can be saved in this folder, so it will be read again next time.")
+    if not check_ollama():
+        warning("Ollama is not running, so I can only show where the answer may be. Start it with:  ollama serve")
+
+    asked = bool(question)
+    while True:
+        question = question or prompt("Your question (or 'q' to go back): ")
+        if not question or question.lower() in ("q", "quit", "exit", "back"):
+            return True
+        if check_ollama():
+            print(f"  {DIM}Thinking …{RESET}")
+            result = library.ask(question)
+            print(f"\n  {GREEN}{BRIGHT}🤖 Answer:{RESET}")
+            for line in result["answer"].split("\n"):
+                print(f"     {line}")
+        else:
+            result = {"sources": library.search(question)}
+        print(f"\n  {DIM}📖 Found in:{RESET}")
+        for i, source in enumerate(result["sources"], 1):
+            page = f", page {source['page']}" if source["page"] else ""
+            print(f"    [{i}] {source['file']}{page}: {' '.join(source['text'].split())[:150]} …")
+        print()
+        if asked:
+            return True
+        question = ""
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 # Main loop
 # ═══════════════════════════════════════════════════════════════════════════
 
 def main():
+    parser = argparse.ArgumentParser(description="DocuMind AI: understands documents, fully offline.")
+    parser.add_argument("--folder", help="read every document in this folder, then stop")
+    parser.add_argument("--out", default="", help="the CSV file to write (default: documind_results.csv in the folder)")
+    parser.add_argument("--ask", default="", help="with --folder: answer this question from its documents instead")
+    args = parser.parse_args()
+    if args.ask and not args.folder:
+        parser.error("--ask needs --folder")
+    if args.folder and args.ask:
+        sys.exit(0 if do_folder_qa(args.folder, args.ask) else 1)
+    if args.folder:
+        sys.exit(0 if do_folder(args.folder, args.out) else 1)
+
     print_banner()
     system_status = print_system_status()
 
     while True:
         print_menu()
-        choice = prompt("Enter choice [1-6]: ")
+        choice = prompt("Enter choice [1-8]: ")
 
         if choice == "1":
             do_parse()
@@ -565,10 +720,14 @@ def main():
         elif choice == "5":
             do_full_pipeline()
         elif choice == "6":
+            do_folder()
+        elif choice == "7":
+            do_folder_qa()
+        elif choice == "8":
             print(f"\n  {CYAN}👋 Goodbye!{RESET}\n")
             break
         else:
-            warning(f"Invalid choice: '{choice}'. Enter a number 1–6.")
+            warning(f"Invalid choice: '{choice}'. Enter a number 1–8.")
 
 
 if __name__ == "__main__":

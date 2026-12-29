@@ -3,8 +3,14 @@ DocuMind AI - Entity Extractor Module
 Rule-based entity extraction for different document types.
 """
 
+import logging
 import re
 from typing import Dict, List, Any, Optional
+
+from .computer import settings
+from .india import find_numbers
+
+logger = logging.getLogger(__name__)
 
 
 class EntityExtractor:
@@ -23,6 +29,12 @@ class EntityExtractor:
         r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|"
         r"Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?"
     )
+    _INDIAN_MONTH = (
+        r"(?:जनवरी|फ़रवरी|फरवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितंबर|सितम्बर|अक्टूबर|अक्तूबर|"
+        r"नवंबर|नवम्बर|दिसंबर|दिसम्बर|"
+        r"జనవరి|ఫిబ్రవరి|మార్చి|ఏప్రిల్|మే|జూన్|జూలై|ఆగస్టు|సెప్టెంబర్|అక్టోబర్|నవంబర్|డిసెంబర్)"
+    )
+    # "\\d" also matches the digits of Hindi and Telugu
     DATE_PATTERNS = [
         # 2024-01-15
         r"(?<![\d\-])\d{4}-\d{1,2}-\d{1,2}(?![\d\-])",
@@ -30,18 +42,29 @@ class EntityExtractor:
         r"(?<![\d./\-])\d{1,2}([/.\-])\d{1,2}\1\d{4}(?![\d/\-]|\.\d)",
         # 15/01/24
         r"(?<![\d./\-])\d{1,2}/\d{1,2}/\d{2}(?![\d/\-]|\.\d)",
+        # 15.03.24 and 15-03-24
+        r"(?<![\w./\-])\d{2}([.\-])\d{2}\1\d{2}(?![\w/\-]|\.\d)",
         # January 15, 2024 and Jan 15th 2024
         r"\b" + _MONTH + r"\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}\b",
         # 15 January 2024, 15-Jan-2024 and 3rd March, 2024
         r"\b\d{1,2}(?:st|nd|rd|th)?[\s\-]" + _MONTH + r",?[\s\-]\d{4}\b",
+        # 5 अप्रैल 2024 and ५ अप्रैल २०२४
+        r"(?<!\d)\d{1,2}\s+" + _INDIAN_MONTH + r",?\s+\d{4}(?!\d)",
+        # 1-Apr-24, and 5th Apr 24 unless words follow, as in "5 May 20 people"
+        r"\b\d{1,2}-" + _MONTH + r"-\d{2}(?![\w\-])",
+        r"\b\d{1,2}(?:st|nd|rd|th)?[ ]" + _MONTH + r",?[ ]'?\d{2}(?![\w:%\-]|[.,]\d|[ ](?-i:[a-z]))",
     ]
 
-    _CURRENCY = r"(?:[$€£¥₹]|(?<![A-Za-z])(?:USD|EUR|GBP|INR|Rs)\b\.?)"
+    _CURRENCY = r"(?:[$€£¥₹]|(?<![A-Za-z])(?:USD|EUR|GBP|INR|Rs)\b\.?|(?:रु|रू|రూ)\.?)"
     _NUMBER = r"(\d+(?:,\d+)*(?:\.\d+)?)"
     AMOUNT_PATTERNS = [
-        # $1,500.00, Rs. 2,000, ₹5 crore and $2.5M
+        # $1,500.00, Rs. 2,000, ₹5 crore, Rs 2.5 Cr and $2.5M
         _CURRENCY + r"\s?" + _NUMBER
-        + r"(?:\s?(?:million|billion|trillion|lakhs?|crores?)\b|[MBK]\b)?",
+        + r"(?:\s?(?:million|billion|trillion|lakhs?|lacs?|crores?|(?-i:Cr|L))\b|[MBK]\b)?",
+        # 1,450/-
+        r"(?<![\d.,/\-])" + _NUMBER + r"/[\-–](?!\d)",
+        # 500 रुपये
+        r"(?<![\d.,])" + _NUMBER + r"\s?(?:रुपये|रुपए|रूपये|రూపాయలు)",
         # 2,000 INR
         r"(?<![\d.,])" + _NUMBER + r"\s?(?:USD|EUR|GBP|INR)\b",
     ]
@@ -81,22 +104,43 @@ class EntityExtractor:
         r"\b(INV[\-/]?[A-Z0-9/\-]*\d[A-Z0-9/\-]*)",
         # "Invoice: 45" on one line
         r"\binvoice[ \t]*:?[ \t]*([A-Z0-9/\-]*\d[A-Z0-9/\-]*)",
+        # "Bill No: 457"
+        r"\b(?:bill|cash\s+memo)\s*(?:(?:number|num|no)\b\.?|#)\s*[:#\-]?\s*([A-Z0-9][A-Z0-9/\-]*)",
     ]
 
     # Tried in order. "Subtotal" and "Sub Total" are never accepted.
     TOTAL_LABELS = [
-        r"(?:grand\s+total|invoice\s+total|total\s+amount(?:\s+(?:due|payable))?|total\s+(?:due|payable))",
+        r"(?:grand\s+total|invoice\s+total|total\s+invoice\s+(?:value|amount)|total\s+amount(?:\s+(?:due|payable))?|total\s+(?:due|payable))",
         r"(?<!sub)(?<!sub[\s\-])total",
         r"(?:amount\s+(?:due|payable)|balance\s+due|net\s+payable)",
+        r"(?:net|bill)\s+amount",
     ]
 
-    def extract_all(self, text: str, doc_type: Optional[str] = None) -> Dict[str, Any]:
+    # Hindi and Telugu. "\\b" can't be used, because vowel signs don't count as letters.
+    INDIAN_INVOICE_NUMBER = (
+        r"(?:बिल|चालान|इनवॉइस|బిల్లు|రసీదు)\s*(?:नंबर|नम्बर|नं|संख्या|क्रमांक|నంబర్|నెం)\.?\s*[:\-]?\s*"
+        r"([A-Za-z0-9/\-]*\d[A-Za-z0-9/\-]*)"
+    )
+    INDIAN_TOTAL = (
+        r"(?:कुल(?:\s+(?:राशि|योग|रकम|देय))?|మొత్తం)[ \t]*[:\-]?[ \t]*" + _CURRENCY + r"?[ \t]*" + _NUMBER
+    )
+
+    def extract_all(
+        self,
+        text: str,
+        doc_type: Optional[str] = None,
+        file_bytes: Optional[bytes] = None,
+        filename: str = "",
+    ) -> Dict[str, Any]:
         """
         Extract all entities from text, including document-specific ones.
 
         Args:
             text: The document text.
             doc_type: Optional document type for type-specific extraction.
+            file_bytes, filename: The original file, if there is one. Scanned
+                invoices and all budgets are read again from it, which finds
+                much more.
 
         Returns:
             Dictionary of extracted entities.
@@ -108,12 +152,15 @@ class EntityExtractor:
         entities["monetary_amounts"] = self._extract_amounts(text)
         entities["email_addresses"] = self._extract_emails(text)
         entities["phone_numbers"] = self._extract_phones(text)
+        entities["tax_and_bank_numbers"] = find_numbers(text)
 
         # Document-specific entities
         if doc_type:
             doc_type_lower = doc_type.lower()
             if doc_type_lower == "invoice":
-                entities["invoice_entities"] = self._extract_invoice_entities(text)
+                entities["invoice_entities"] = self._read_invoice(text, file_bytes, filename)
+            elif doc_type_lower == "budget":
+                entities["budget_entities"] = self._extract_budget_entities(text, file_bytes, filename)
             elif doc_type_lower == "email":
                 entities["email_entities"] = self._extract_email_entities(text)
             elif doc_type_lower == "resume":
@@ -207,9 +254,15 @@ class EntityExtractor:
         if invoice_number:
             entities["invoice_number"] = invoice_number
 
+        # Who sent it, only if the page says so. The name in the letterhead was wrong
+        # for more than half of the old scans, so it is not guessed.
+        vendor = self._find_label(text, "Vendor", "Seller", "Supplier", "Sold by", "Billed by")
+        if vendor and re.search(r"[^\W\d_]{3}", vendor):
+            entities["vendor"] = vendor
+
         # Total / Grand Total
         total = self._find_total(text)
-        if total:
+        if total and not re.search(r"\d{8}", total):  # "92141864" is a number stamped on the page
             entities["total_amount"] = total
 
         # Due date
@@ -224,14 +277,63 @@ class EntityExtractor:
 
         return entities
 
+    def _read_invoice(self, text: str, file_bytes: Optional[bytes], filename: str) -> Dict[str, Any]:
+        """Get the details of an invoice, and check its total by adding up.
+
+        A scan is read again from the file itself, which finds much more.
+        """
+        from .budget import words_of_text
+        from .dates import find_date
+        from .invoice import check_text, compare_with_words, read_invoice
+        from .parser import layout_text, scanned_pages
+        from .vision import find_total, is_ready
+
+        entities, pages = self._extract_invoice_entities(text), []
+        try:
+            pages = scanned_pages(file_bytes, filename) if file_bytes else []
+            if pages:
+                entities.update(read_invoice(pages))
+            else:
+                layout = (layout_text(file_bytes, filename) if file_bytes else "") or text
+                date = find_date(words_of_text(layout))
+                if date:
+                    entities["invoice_date"] = date
+                if "total_amount" in entities:
+                    entities.update(check_text(layout, entities["total_amount"]))
+        except Exception as e:  # the details found in the text are still shown
+            logger.warning(f"Could not check the invoice against the file itself: {e}")
+        entities.update(compare_with_words(entities, text))
+        if pages and "total_amount" not in entities and is_ready(settings()):
+            entities.update(find_total(pages[-1], text, settings()))
+        return {name: value for name, value in entities.items() if value is not None}
+
+    @staticmethod
+    def _extract_budget_entities(
+        text: str, file_bytes: Optional[bytes] = None, filename: str = ""
+    ) -> Dict[str, Any]:
+        """
+        Extract budget-specific entities.
+
+        Extracts: period, unit (such as thousands), total, and the table of items.
+        """
+        from .budget import read_budget
+
+        try:
+            return read_budget(text, file_bytes, filename)
+        except Exception as e:  # the plain text is still useful
+            logger.warning(f"Could not read the budget from the file itself: {e}")
+            return read_budget(text)
+
     def _find_invoice_number(self, text: str) -> Optional[str]:
         """Find the invoice number, or None if there isn't a believable one."""
         for pattern in self.INVOICE_NUMBER_PATTERNS:
             for match in re.finditer(pattern, text, re.IGNORECASE):
                 candidate = match.group(1).rstrip("-/")
-                if re.search(r"\d", candidate):
+                is_date = re.fullmatch(r"\d{1,4}[/\-]\d{1,2}[/\-]\d{2,4}", candidate)
+                if re.search(r"\d", candidate) and not is_date:
                     return candidate
-        return None
+        indian = re.search(self.INDIAN_INVOICE_NUMBER, text)
+        return indian.group(1) if indian else None
 
     def _find_total(self, text: str) -> Optional[str]:
         """Find the final total, never the subtotal.
@@ -248,7 +350,8 @@ class EntityExtractor:
                 matches = re.findall(r"\b" + label + ending, text, re.IGNORECASE)
                 if matches:
                     return matches[-1]
-        return None
+        indian = re.findall(self.INDIAN_TOTAL, text)
+        return indian[-1] if indian else None
 
     @staticmethod
     def _find_label(text: str, *names: str) -> Optional[str]:
