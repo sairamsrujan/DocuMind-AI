@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import shutil
+import ssl
 import sys
 import urllib.request
 import zipfile
@@ -25,6 +26,13 @@ def fingerprint(path: Path) -> str:
     """The SHA-256 of a file."""
     with open(path, "rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest() if sys.version_info >= (3, 11) else hashlib.sha256(f.read()).hexdigest()
+
+
+def secure() -> ssl.SSLContext:
+    """Checks that the server is the real one. Python from python.org has no list of its own for that on a Mac."""
+    import certifi  # comes with the requests package
+
+    return ssl.create_default_context(cafile=certifi.where())
 
 
 def unpack(archive: Path, folder: Path):
@@ -54,11 +62,14 @@ def get_model(model: dict, address: str, root: Path = ROOT) -> bool:
     archive.parent.mkdir(parents=True, exist_ok=True)
     print(f"{model['name']}: downloading {model['bytes'] / 1e6:.1f} MB ...", flush=True)
     try:
-        with urllib.request.urlopen(f"{address}/{model['file']}", timeout=60) as source, open(archive, "wb") as target:
+        with urllib.request.urlopen(f"{address}/{model['file']}", timeout=60, context=secure()) as source, \
+                open(archive, "wb") as target:
             shutil.copyfileobj(source, target)
         if fingerprint(archive) != model["sha256"]:
             raise SystemExit(f"{model['file']} is damaged or was changed, so it is not used. Please try again.")
         unpack(archive, folder)
+    except OSError as e:  # no internet, or it was cut off
+        raise SystemExit(f"{model['file']} could not be downloaded: {e}\nPlease check the internet and try again.")
     finally:
         archive.unlink(missing_ok=True)
     return True

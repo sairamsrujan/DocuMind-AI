@@ -883,6 +883,14 @@ class GetModelsTests(unittest.TestCase):
             get_models.get_model(self.model, self.address, self.folder)
         self.assertEqual(list((self.folder / "models").iterdir()), [])
 
+    def test_a_failed_download_leaves_nothing_behind(self):
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(SystemExit, "check the internet"):
+            get_models.get_model({**self.model, "file": "missing.zip"}, self.address, self.folder)
+        self.assertEqual(list((self.folder / "models").iterdir()), [])
+
+    def test_the_server_is_checked_with_a_list_that_is_always_there(self):
+        self.assertGreater(len(get_models.secure().get_ca_certs()), 50)
+
     def test_nothing_is_unpacked_outside_the_folder(self):
         with zipfile.ZipFile(self.folder / "bad.zip", "w") as packed:
             packed.writestr("../outside.txt", "x")
