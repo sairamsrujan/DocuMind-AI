@@ -3,27 +3,32 @@ DocuMind AI - Model Training Script
 Fine-tunes RoBERTa on document images from RVL-CDIP and Tobacco3482 datasets.
 
 Usage:
-    python train/train_classifier.py
+    python train/train_classifier.py                          # first model
+    python train/train_classifier.py --out models/candidate   # try a new one
 
-Expected runtime: 2-3 hours on CPU for 1,575 images.
-Output: Trained model saved to models/classifier/
+Uses the GPU when there is one (Apple, NVIDIA), otherwise the CPU.
+An existing model is never overwritten: score the new one first with
+    python -m evaluation.evaluate --model models/candidate --name "what changed"
 """
 
+import argparse
+import csv
 import os
+import random
 import sys
 import logging
-import re
 from pathlib import Path
+
+# On a Mac, make the GPU give back unused memory early. Without this it can fill
+# the whole memory and training becomes many times slower. Must be set before torch.
+os.environ.setdefault("PYTORCH_MPS_LOW_WATERMARK_RATIO", "0.6")
 from collections import Counter
 
 import yaml
 import torch
-import numpy as np
-from PIL import Image
 from tqdm import tqdm
-from sklearn.model_selection import train_test_split
-from sklearn.metrics import classification_report, accuracy_score
-from torch.utils.data import Dataset, DataLoader
+from sklearn.metrics import balanced_accuracy_score, classification_report
+from torch.utils.data import DataLoader, Dataset, Sampler
 from torch.optim import AdamW
 from transformers import (
     AutoTokenizer,
@@ -39,7 +44,12 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 # Project root
-PROJECT_ROOT = Path(__file__).parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from evaluation.evaluate import read_files
+from evaluation.splits import files_for
 
 # Load config
 config_path = PROJECT_ROOT / "config.yaml"
@@ -52,13 +62,11 @@ with open(config_path, "r") as f:
 # ---------------------------------------------------------------------------
 
 class DocumentTextDataset(Dataset):
-    """PyTorch dataset for tokenized document texts."""
+    """Document texts and their labels."""
 
-    def __init__(self, texts, labels, tokenizer, max_length=256, augment=False):
+    def __init__(self, texts, labels, augment=False):
         self.texts = texts
         self.labels = labels
-        self.tokenizer = tokenizer
-        self.max_length = max_length
         self.augment = augment
 
     def __len__(self):
@@ -66,80 +74,65 @@ class DocumentTextDataset(Dataset):
 
     def __getitem__(self, idx):
         text = self.texts[idx]
-        label = self.labels[idx]
+        return (augment_text(text) if self.augment else text), self.labels[idx]
 
-        if self.augment:
-            text = augment_text(text)
 
-        encoding = self.tokenizer(
-            text,
-            max_length=self.max_length,
-            padding="max_length",
-            truncation=True,
-            return_tensors="pt",
+class SimilarLengthSampler(Sampler):
+    """Random order, but with texts of similar length next to each other.
+
+    A batch is as long as its longest text, so this avoids wasted work.
+    """
+
+    def __init__(self, texts, batch_size):
+        self.lengths = [len(t) for t in texts]
+        self.batch_size = batch_size
+
+    def __len__(self):
+        return len(self.lengths)
+
+    def __iter__(self):
+        order = random.sample(range(len(self.lengths)), len(self.lengths))
+        group = self.batch_size * 50
+        batches = []
+        for start in range(0, len(order), group):
+            part = sorted(order[start:start + group], key=lambda i: self.lengths[i])
+            batches += [part[i:i + self.batch_size] for i in range(0, len(part), self.batch_size)]
+        random.shuffle(batches)
+        return iter([i for batch in batches for i in batch])
+
+
+def make_collate(tokenizer, max_length):
+    """Turn a list of (text, label) into model inputs.
+
+    Batches are padded to one of a few lengths. Many different lengths would
+    make a Mac's GPU keep memory for each one.
+    """
+    lengths = [n for n in (128, 256) if n < max_length] + [max_length]
+
+    def collate(items):
+        texts, labels = zip(*items)
+        tokens = tokenizer(list(texts), max_length=max_length, truncation=True)
+        longest = max(len(ids) for ids in tokens["input_ids"])
+        batch = tokenizer.pad(
+            tokens, padding="max_length", return_tensors="pt",
+            max_length=next(n for n in lengths if n >= longest),
         )
+        return batch["input_ids"], batch["attention_mask"], torch.tensor(labels)
 
-        return {
-            "input_ids": encoding["input_ids"].squeeze(0),
-            "attention_mask": encoding["attention_mask"].squeeze(0),
-            "labels": torch.tensor(label, dtype=torch.long),
-        }
+    return collate
+
+
+def pick_device() -> torch.device:
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
 
 
 # ---------------------------------------------------------------------------
-# OCR Function
+# Augmentation
 # ---------------------------------------------------------------------------
-
-def ocr_image(image_path: str) -> str:
-    """
-    Extract text from an image using Tesseract OCR.
-
-    Args:
-        image_path: Path to the image file.
-
-    Returns:
-        Extracted text string.
-    """
-    import pytesseract
-
-    tesseract_path = config.get("tesseract", {}).get("path", "/opt/homebrew/bin/tesseract")
-    pytesseract.pytesseract.tesseract_cmd = tesseract_path
-
-    try:
-        img = Image.open(image_path)
-        # Convert to RGB if necessary
-        if img.mode != "RGB":
-            img = img.convert("RGB")
-        text = pytesseract.image_to_string(img)
-        return clean_ocr_text(text.strip())
-    except Exception as e:
-        logger.warning(f"OCR failed for {image_path}: {e}")
-        return ""
-
-
-def clean_ocr_text(text: str) -> str:
-    """
-    Clean OCR-extracted text by removing noise and standardizing whitespace.
-    """
-    if not text:
-        return ""
-    
-    # Remove control characters
-    text = re.sub(r'[\x00-\x1f\x7f-\x9f]', ' ', text)
-    
-    # Remove repetitive characters (noise)
-    text = re.sub(r'(.)\1{4,}', r'\1', text)
-    
-    # Replace multiple newlines/spaces
-    text = re.sub(r'\n+', '\n', text)
-    text = re.sub(r' +', ' ', text)
-    
-    # Remove common OCR artifacts (orphaned single chars)
-    words = text.split()
-    cleaned_words = [w for w in words if len(w) > 1 or w.lower() in ('a', 'i')]
-    
-    return " ".join(cleaned_words).strip()
-
 
 def augment_text(text: str) -> str:
     """
@@ -148,7 +141,6 @@ def augment_text(text: str) -> str:
     if not text:
         return ""
     
-    import random
     sentences = text.split('.')
     if len(sentences) < 3:
         return text
@@ -169,13 +161,17 @@ def augment_text(text: str) -> str:
 # Data Loading
 # ---------------------------------------------------------------------------
 
-def load_dataset(dataset_path: str, samples_per_category: int = 75):
+def load_dataset(dataset_path: str, samples_per_category: int = 75, split: str = "train"):
     """
-    Load document images from dataset folders and OCR them.
+    Load document images from dataset folders and read their text.
+
+    The text is exactly what the app would read, so the model trains on the
+    same kind of input it gets in real use. The locked test images are never returned for training. See evaluation/splits.py.
 
     Args:
         dataset_path: Path to the DATASETS directory.
         samples_per_category: Maximum samples to load per category.
+        split: "train", "val" or "test".
 
     Returns:
         Tuple of (texts, labels, label_map).
@@ -202,29 +198,26 @@ def load_dataset(dataset_path: str, samples_per_category: int = 75):
 
     texts = []
     labels = []
+    files = []
+    file_labels = []
 
-    image_extensions = {".tif", ".tiff", ".png", ".jpg", ".jpeg", ".bmp"}
-
-    for category in tqdm(categories, desc="Processing categories"):
-        cat_dir = dataset_dir / category
-        image_files = [
-            f for f in cat_dir.iterdir()
-            if f.suffix.lower() in image_extensions
-        ]
+    for category in categories:
+        image_files = files_for(split, category, dataset_dir)
 
         # Limit samples (random subset for diversity)
-        if len(image_files) > samples_per_category:
-            import random
+        if split == "train" and len(image_files) > samples_per_category:
             random.seed(42)
             image_files = random.sample(image_files, samples_per_category)
 
         logger.info(f"  {category}: {len(image_files)} images")
+        files += image_files
+        file_labels += [label_map[category]] * len(image_files)
 
-        for img_path in tqdm(image_files, desc=f"  OCR: {category}", leave=False):
-            text = ocr_image(str(img_path))
-            if text and len(text) > 10:  # Skip nearly empty OCR results
-                texts.append(text)
-                labels.append(label_map[category])
+    for text, label in zip(read_files(files, older_is_fine=split == "train"), file_labels):
+        # Nearly empty pages teach nothing, but they still count when scoring
+        if split != "train" or len(text.strip()) > 10:
+            texts.append(text)
+            labels.append(label)
 
     logger.info(f"Total samples loaded: {len(texts)}")
     return texts, labels, label_map
@@ -234,8 +227,8 @@ def load_dataset(dataset_path: str, samples_per_category: int = 75):
 # Training
 # ---------------------------------------------------------------------------
 
-def train_model():
-    """Main training function."""
+def train_model(out: Path = None, epochs: int = None):
+    """Main training function. Saves the best model to `out`."""
     logger.info("=" * 60)
     logger.info("DocuMind AI - Document Classifier Training")
     logger.info("=" * 60)
@@ -244,12 +237,19 @@ def train_model():
     model_name = "roberta-base"
     max_length = config["model"].get("max_length", 256)
     batch_size = config["model"].get("batch_size", 4)
-    epochs = config["training"].get("epochs", 3)
+    epochs = epochs or config["training"].get("epochs", 3)
     learning_rate = config["training"].get("learning_rate", 2e-5)
-    train_split = config["training"].get("train_split", 0.8)
     samples_per_category = config["dataset"].get("samples_per_category", 75)
     dataset_path = PROJECT_ROOT / config["dataset"].get("path", "DATASETS")
-    save_path = PROJECT_ROOT / config["model"].get("classifier_path", "models/classifier")
+    save_path = PROJECT_ROOT / (out or config["model"].get("classifier_path", "models/classifier"))
+    if (save_path / "model.safetensors").exists():
+        raise SystemExit(
+            f"There is already a model in {save_path}, and it will not be overwritten. "
+            "Choose another folder, for example: --out models/candidate"
+        )
+
+    random.seed(42)
+    torch.manual_seed(42)
 
     logger.info(f"Model: {model_name}")
     logger.info(f"Max length: {max_length}")
@@ -269,10 +269,11 @@ def train_model():
     num_labels = len(label_map)
     logger.info(f"Number of categories: {num_labels}")
 
-    # Step 2: Train/Validation split
-    logger.info("\n--- Step 2: Splitting Dataset ---")
-    train_texts, val_texts, train_labels, val_labels = train_test_split(
-        texts, labels, test_size=1.0 - train_split, random_state=42, stratify=labels
+    # Step 2: Load the fixed validation set (the test set is never used here)
+    logger.info("\n--- Step 2: Loading Validation Set ---")
+    train_texts, train_labels = texts, labels
+    val_texts, val_labels, _ = load_dataset(
+        str(dataset_path), samples_per_category, split="val"
     )
     logger.info(f"Training samples: {len(train_texts)}")
     logger.info(f"Validation samples: {len(val_texts)}")
@@ -283,7 +284,7 @@ def train_model():
     model = AutoModelForSequenceClassification.from_pretrained(
         model_name, num_labels=num_labels
     )
-    device = torch.device("cpu")
+    device = pick_device()
     model.to(device)
     logger.info(f"Model loaded on: {device}")
 
@@ -293,13 +294,15 @@ def train_model():
 
     # Step 4: Create datasets and dataloaders
     logger.info("\n--- Step 4: Creating DataLoaders ---")
-    train_dataset = DocumentTextDataset(
-        train_texts, train_labels, tokenizer, max_length, augment=use_augmentation
-    )
-    val_dataset = DocumentTextDataset(val_texts, val_labels, tokenizer, max_length)
+    train_dataset = DocumentTextDataset(train_texts, train_labels, augment=use_augmentation)
+    val_dataset = DocumentTextDataset(val_texts, val_labels)
+    collate = make_collate(tokenizer, max_length)
 
-    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
-    val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False)
+    train_loader = DataLoader(
+        train_dataset, batch_size=batch_size, collate_fn=collate,
+        sampler=SimilarLengthSampler(train_texts, batch_size),
+    )
+    val_loader = DataLoader(val_dataset, batch_size=batch_size * 2, collate_fn=collate)
 
     # Calculate class weights for imbalanced dataset
     class_weights = None
@@ -311,12 +314,11 @@ def train_model():
         class_weights = torch.tensor([w / sum_weights * num_labels for w in weights]).to(device)
         logger.info(f"Using class-weighted loss. Weights: {[f'{w:.2f}' for w in class_weights.tolist()]}")
 
-    # No target content for Step 5, let's replace Step 5 content
     # Step 5: Optimizer and scheduler
     optimizer = AdamW(model.parameters(), lr=learning_rate)
     total_steps = len(train_loader) * epochs
     scheduler = get_linear_schedule_with_warmup(
-        optimizer, num_warmup_steps=0, num_training_steps=total_steps
+        optimizer, num_warmup_steps=total_steps // 10, num_training_steps=total_steps
     )
 
     # Set loss function
@@ -325,6 +327,8 @@ def train_model():
     # Step 6: Training loop
     logger.info("\n--- Step 6: Training ---")
     best_val_accuracy = 0.0
+    best_predictions = []
+    history = []
 
     for epoch in range(epochs):
         model.train()
@@ -332,12 +336,10 @@ def train_model():
         correct = 0
         total = 0
 
-        progress_bar = tqdm(train_loader, desc=f"Epoch {epoch + 1}/{epochs}")
+        progress_bar = tqdm(train_loader, desc=f"Epoch {epoch + 1}/{epochs}", mininterval=5)
 
         for batch in progress_bar:
-            input_ids = batch["input_ids"].to(device)
-            attention_mask = batch["attention_mask"].to(device)
-            batch_labels = batch["labels"].to(device)
+            input_ids, attention_mask, batch_labels = (x.to(device) for x in batch)
 
             optimizer.zero_grad()
             outputs = model(
@@ -347,6 +349,7 @@ def train_model():
             logits = outputs.logits
             loss = criterion(logits, batch_labels)
             loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
             scheduler.step()
 
@@ -373,9 +376,7 @@ def train_model():
 
         with torch.no_grad():
             for batch in tqdm(val_loader, desc="Validating"):
-                input_ids = batch["input_ids"].to(device)
-                attention_mask = batch["attention_mask"].to(device)
-                batch_labels = batch["labels"].to(device)
+                input_ids, attention_mask, batch_labels = (x.to(device) for x in batch)
 
                 outputs = model(
                     input_ids=input_ids,
@@ -385,11 +386,14 @@ def train_model():
                 val_predictions.extend(predictions.cpu().numpy())
                 val_true.extend(batch_labels.cpu().numpy())
 
-        val_accuracy = accuracy_score(val_true, val_predictions)
+        # The average over document types, the same score as evaluation.evaluate
+        val_accuracy = balanced_accuracy_score(val_true, val_predictions)
         logger.info(f"Validation Accuracy: {val_accuracy:.4f}")
+        history.append([epoch + 1, f"{avg_loss:.4f}", f"{train_accuracy:.4f}", f"{val_accuracy:.4f}"])
 
         if val_accuracy > best_val_accuracy:
             best_val_accuracy = val_accuracy
+            best_predictions = val_predictions
             logger.info(f"New best accuracy! Saving model...")
 
             # Save model
@@ -404,17 +408,26 @@ def train_model():
 
             logger.info(f"Model saved to: {save_path}")
 
-    # Step 7: Final evaluation
+    # Keep the real numbers for each epoch next to the model
+    with open(save_path / "training_history.csv", "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["epoch", "loss", "train_accuracy", "val_accuracy"])
+        writer.writerows(history)
+
+    # Step 7: Report on the best epoch, which is the one that was saved
     logger.info("\n--- Step 7: Final Evaluation ---")
     id_to_label = {v: k for k, v in label_map.items()}
     target_names = [id_to_label[i] for i in range(num_labels)]
 
     report = classification_report(
-        val_true, val_predictions, target_names=target_names
+        val_true, best_predictions, target_names=target_names, zero_division=0
     )
     logger.info(f"\nClassification Report:\n{report}")
     logger.info(f"Best Validation Accuracy: {best_val_accuracy:.4f}")
     logger.info("\n✅ Training complete!")
+    logger.info(
+        f'Next: python -m evaluation.evaluate --model {save_path} --name "what you changed"'
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -422,4 +435,10 @@ def train_model():
 # ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
-    train_model()
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--out", type=Path, help="folder for the new model")
+    parser.add_argument("--epochs", type=int, help="how often to go through the images (default: config.yaml)")
+    args = parser.parse_args()
+    train_model(args.out, args.epochs)

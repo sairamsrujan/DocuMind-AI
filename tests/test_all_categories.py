@@ -5,8 +5,12 @@ Tests the trained RoBERTa classifier across all 15 document categories.
 Usage:
     python test_all_categories.py
 
+This is a quick look with few images. For a proper score, run:
+    python -m evaluation.evaluate --name "what you changed"
+
 This script:
-  1. Picks 10 random images per category from DATASETS/
+  1. Picks 10 random images per category from the validation set, which the
+     model is never trained on
   2. OCRs each image with Tesseract
   3. Classifies the OCR text with the trained model
   4. Reports per-category and overall accuracy
@@ -28,7 +32,11 @@ from tqdm import tqdm
 # Setup paths
 # ---------------------------------------------------------------------------
 PROJECT_ROOT = Path(__file__).resolve().parent
+if not (PROJECT_ROOT / "config.yaml").exists():
+    PROJECT_ROOT = PROJECT_ROOT.parent
 sys.path.insert(0, str(PROJECT_ROOT))
+
+from evaluation.splits import files_for
 
 CONFIG_PATH = PROJECT_ROOT / "config.yaml"
 with open(CONFIG_PATH, "r") as f:
@@ -41,7 +49,6 @@ RESULTS_CSV = PROJECT_ROOT / "test_results.csv"
 
 SAMPLES_PER_CATEGORY = 10
 RANDOM_SEED = 42
-IMAGE_EXTENSIONS = {".tif", ".tiff", ".png", ".jpg", ".jpeg", ".bmp"}
 
 
 # ---------------------------------------------------------------------------
@@ -108,11 +115,7 @@ def main():
             test_plan[cat] = []
             continue
 
-        images = [
-            f
-            for f in cat_dir.iterdir()
-            if f.suffix.lower() in IMAGE_EXTENSIONS and not f.name.startswith(".")
-        ]
+        images = files_for("val", cat, DATASET_DIR)
 
         if len(images) > SAMPLES_PER_CATEGORY:
             images = random.sample(images, SAMPLES_PER_CATEGORY)

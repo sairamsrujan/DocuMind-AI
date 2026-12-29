@@ -1,0 +1,3 @@
+# Keep the locked test set byte-for-byte the same on every computer
+evaluation/splits.csv -text
+evaluation/public_splits.csv -text

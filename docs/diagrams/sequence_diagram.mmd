@@ -1,0 +1,23 @@
+sequenceDiagram
+    actor User
+    participant App as Streamlit UI
+    participant API as FastAPI Backend
+    participant Pipe as Document Parser
+    participant RAG as RAG Environment
+
+    User->>App: Uploads PDF Document
+    App->>API: POST /api/process (File)
+    API->>Pipe: extract_text()
+    Pipe-->>API: Extracted Text
+    API->>RAG: Index_Chunks(Text)
+    RAG-->>API: FAISS Index Ready
+    API-->>App: UI Updates (Ready to Query)
+    
+    User->>App: Submits Question "What is the total amount?"
+    App->>API: POST /api/ask (Question)
+    API->>RAG: query(Question)
+    RAG->>RAG: Vector Similarity Search (FAISS)
+    RAG->>RAG: Context+Prompt given to Ollama LLM
+    RAG-->>API: Natural language answer
+    API-->>App: Answer Payload
+    App-->>User: Displays Answer clearly

@@ -8,7 +8,6 @@ import sys
 import logging
 
 import streamlit as st
-import requests
 import pandas as pd
 
 # Add project root to path
@@ -16,10 +15,13 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-from pipeline.parser import parse_uploaded_file
+from pipeline import budget as budgets, invoice as invoices
+from pipeline.parser import first_page_picture, parse_uploaded_file, scanned_pages
 from pipeline.classifier import DocumentClassifier
 from pipeline.extractor import EntityExtractor
-from pipeline.rag import RAGPipeline
+from pipeline.highlight import budget_marks, invoice_marks, mark_file
+from pipeline.library import Library
+from pipeline.rag import RAGPipeline, ollama_is_running
 
 # Setup logging
 logging.basicConfig(level=logging.INFO)
@@ -42,8 +44,6 @@ st.set_page_config(
 
 st.markdown("""
 <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Outfit:wght@400;700&display=swap');
-
     :root {
         --primary-gradient: linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #ec4899 100%);
         --glass-bg: rgba(255, 255, 255, 0.05);
@@ -56,7 +56,7 @@ st.markdown("""
     .stApp {
         background: var(--bg-dark);
         color: var(--text-light);
-        font-family: 'Inter', sans-serif;
+        font-family: 'Inter', system-ui, sans-serif;
     }
 
     .main-header {
@@ -194,6 +194,8 @@ def init_session_state():
     defaults = {
         "document_text": None,
         "document_metadata": None,
+        "document_file": None,
+        "upload_id": None,
         "classification_result": None,
         "entities": None,
         "chat_history": [],
@@ -201,6 +203,9 @@ def init_session_state():
         "classifier": None,
         "extractor": None,
         "rag_pipeline": None,
+        "library": None,
+        "library_note": "",
+        "folder_history": [],
     }
     for key, value in defaults.items():
         if key not in st.session_state:
@@ -208,6 +213,16 @@ def init_session_state():
 
 
 init_session_state()
+
+
+def safe(answer: str) -> str:
+    """Get an answer ready to be shown.
+
+    Two $ signs would turn the text between them into a formula. And a document
+    could trick the language model into showing a picture from the internet,
+    which would tell that website what was asked.
+    """
+    return answer.replace("$", "\\$").replace("![", "!\\[")
 
 
 # ---------------------------------------------------------------------------
@@ -231,10 +246,15 @@ def load_extractor():
     return EntityExtractor()
 
 
-@st.cache_resource
 def load_rag_pipeline():
-    """Load the RAG pipeline (cached)."""
-    return RAGPipeline()
+    """Get this visitor's own RAG pipeline.
+
+    It holds the visitor's document, so it must stay in session_state.
+    st.cache_resource would share one document between all visitors.
+    """
+    if st.session_state.rag_pipeline is None:
+        st.session_state.rag_pipeline = RAGPipeline()
+    return st.session_state.rag_pipeline
 
 
 # ---------------------------------------------------------------------------
@@ -268,13 +288,9 @@ def render_sidebar():
         st.markdown("✅ **RAG Pipeline**: Ready")
 
         # Ollama status
-        try:
-            r = requests.get("http://localhost:11434/api/tags", timeout=2)
-            if r.status_code == 200:
-                st.markdown("✅ **Ollama**: Connected")
-            else:
-                st.markdown("⚠️ **Ollama**: Error")
-        except Exception:
+        if ollama_is_running():
+            st.markdown("✅ **Ollama**: Connected")
+        else:
             st.markdown("❌ **Ollama**: Not running")
             st.caption("Run `ollama serve` first")
 
@@ -315,7 +331,7 @@ def render_sidebar():
 def render_upload_tab():
     """Render the document upload tab."""
     st.markdown("## 📤 Upload Document")
-    st.markdown("Upload a **PDF** or **EML** file to get started.")
+    st.markdown("Upload a document to get started.")
 
     uploaded_file = st.file_uploader(
         "Upload a document", 
@@ -324,25 +340,36 @@ def render_upload_tab():
     )
 
     if uploaded_file is not None:
-        # Only re-parse if this is a NEW file (avoid clearing results on reruns)
-        current_name = uploaded_file.name
-        previous_name = (st.session_state.document_metadata or {}).get("filename")
+        # Only parse a NEW upload (avoid clearing results on reruns). Every upload
+        # has its own id, even when the file name is the same as before.
+        if uploaded_file.file_id != st.session_state.upload_id:
+            # Clear the old document first, so it can't be mistaken for this one
+            st.session_state.document_text = None
+            st.session_state.document_metadata = None
+            st.session_state.document_file = None
+            st.session_state.classification_result = None
+            st.session_state.entities = None
+            st.session_state.chat_history = []
+            st.session_state.rag_indexed = False
 
-        if current_name != previous_name:
             with st.spinner("📖 Parsing document..."):
                 try:
                     text, metadata = parse_uploaded_file(uploaded_file)
-
-                    st.session_state.document_text = text
+                    st.session_state.document_file = (uploaded_file.getvalue(), uploaded_file.name)
+                    st.session_state.document_text = text if text.strip() else None
                     st.session_state.document_metadata = metadata
-                    st.session_state.classification_result = None
-                    st.session_state.entities = None
-                    st.session_state.chat_history = []
-                    st.session_state.rag_indexed = False
-
+                    st.session_state.upload_id = uploaded_file.file_id
                 except Exception as e:
                     st.error(f"❌ Failed to parse document: {str(e)}")
                     return
+
+        # Tell the user when nothing could be read, instead of showing nothing
+        if st.session_state.document_text is None:
+            st.warning(
+                "⚠️ No text could be read from this file. "
+                "It may be blank, or the scan may be too unclear."
+            )
+            return
 
         # Always display the current document info
         if st.session_state.document_text:
@@ -410,68 +437,121 @@ def render_classification_tab():
         )
         return
 
-    if st.button("🔍 Classify Document", type="primary", use_container_width=True):
+    if st.button("🔍 Classify Document", type="primary", width="stretch"):
         with st.spinner("🧠 Analyzing document..."):
             try:
-                # Get prediction
-                predicted_class, confidence = classifier.predict(
-                    st.session_state.document_text
-                )
+                page = first_page_picture(*(st.session_state.document_file or (None, "")))
+                scores = classifier.predict_with_scores(
+                    st.session_state.document_text, page, st.session_state.document_metadata)
+                predicted_class, confidence = next(iter(scores.items()))
                 st.session_state.classification_result = {
                     "class": predicted_class,
                     "confidence": confidence,
+                    "scores": scores,
+                    "confirmed": not classifier.needs_review(confidence),
+                    "chosen_by_user": False,
                 }
-
-                # Get all scores
-                all_scores = classifier.predict_with_scores(
-                    st.session_state.document_text
-                )
-
-                # Display main result
-                st.markdown(f"""
-                <div class="classification-result">
-                    <h2>📄 {predicted_class.replace('_', ' ').title()}</h2>
-                    <p>Confidence: {confidence:.1%}</p>
-                </div>
-                """, unsafe_allow_html=True)
-
-                # Display top-5 scores
-                st.markdown("### 📊 Top Classification Scores")
-                
-                # Convert to list and slice safely
-                score_items = list(all_scores.items())
-                top_scores_list = score_items[:5]
-                
-                df = pd.DataFrame(
-                    top_scores_list,
-                    columns=["Category", "Confidence"],
-                )
-                df["Confidence"] = df["Confidence"].apply(lambda x: f"{x:.2%}")
-                st.dataframe(df, use_container_width=True, hide_index=True)
-
-                # Bar chart
-                chart_df = pd.DataFrame(
-                    score_items[:10],
-                    columns=["Category", "Score"],
-                )
-                st.bar_chart(chart_df.set_index("Category"))
-
+                st.session_state.entities = None
             except Exception as e:
                 st.error(f"❌ Classification failed: {str(e)}")
+                return
 
-    elif st.session_state.classification_result:
-        result = st.session_state.classification_result
-        st.markdown(f"""
-        <div class="classification-result">
-            <h2>📄 {result['class'].replace('_', ' ').title()}</h2>
-            <p>Confidence: {result['confidence']:.1%}</p>
-        </div>
-        """, unsafe_allow_html=True)
+    result = st.session_state.classification_result
+    if not result:
+        return
+
+    # Main result
+    detail = (
+        "Chosen by you" if result["chosen_by_user"]
+        else f"Confidence: {result['confidence']:.1%}"
+    )
+    st.markdown(f"""
+    <div class="classification-result">
+        <h2>📄 {pretty_type(result['class'])}</h2>
+        <p>{detail}</p>
+    </div>
+    """, unsafe_allow_html=True)
+
+    render_type_check(result)
+
+    # Scores
+    score_items = list(result["scores"].items())
+    st.markdown("### 📊 Top Classification Scores")
+    df = pd.DataFrame(score_items[:5], columns=["Category", "Confidence"])
+    df["Confidence"] = df["Confidence"].apply(lambda x: f"{x:.2%}")
+    st.dataframe(df, width="stretch", hide_index=True)
+
+    chart_df = pd.DataFrame(score_items[:10], columns=["Category", "Score"])
+    st.bar_chart(chart_df.set_index("Category"))
+
+
+def pretty_type(name: str) -> str:
+    """Turn a category name into a label for people."""
+    return name.replace("_", " ").title()
+
+
+def render_type_check(result: dict):
+    """Let the user confirm or change the document type."""
+    if result["confirmed"]:
+        box = st.expander("Wrong type? Change it here")
+    else:
+        st.warning(
+            f"🤔 I'm not sure about this one. My best guess is "
+            f"**{pretty_type(result['class'])}**. Please check the type below."
+        )
+        box = st.container()
+
+    with box:
+        # Most likely types come first
+        options = list(result["scores"])
+        choice = st.selectbox(
+            "Document type",
+            options,
+            index=options.index(result["class"]),
+            format_func=pretty_type,
+        )
+        if st.button("✅ Confirm type"):
+            st.session_state.classification_result = {
+                **result, "class": choice, "confirmed": True, "chosen_by_user": True,
+            }
+            st.session_state.entities = None
+            st.rerun()
 
 
 # ---------------------------------------------------------------------------
 # Tab 3: Entity Extraction
 # ---------------------------------------------------------------------------
+
+def show_budget(budget: dict):
+    """Show the main facts of a budget, and its table of items."""
+    if not budget:
+        return
+    st.markdown("### 📑 Budget-Specific Entities")
+    facts = budgets.summary(budget)
+    if facts:
+        st.dataframe(pd.DataFrame(facts, columns=["Entity", "Value"]), width="stretch", hide_index=True)
+    for table in budget.get("tables", []):
+        # Two columns may have the same name, which a table can't show
+        names, seen = [], {}
+        for name in table["columns"]:
+            seen[name] = seen.get(name, 0) + 1
+            names.append(name if seen[name] == 1 else f"{name} ({seen[name]})")
+        st.markdown("**Items**")
+        st.dataframe(pd.DataFrame(table["rows"], columns=names), width="stretch", hide_index=True)
+    if "?" in str(budget):
+        st.caption("A \"?\" after an amount means it was hard to read. Please check it on the page.")
+
+
+def show_on_the_page(marks: list):
+    """Show a scanned document with coloured boxes around the details that were found."""
+    file_bytes, filename = st.session_state.document_file or (None, "")
+    pages = scanned_pages(file_bytes, filename) if file_bytes else []
+    if not pages:
+        return
+    with st.spinner("🔍 Marking them on the page..."):
+        for picture, marked in mark_file(pages, marks):
+            st.image(picture, caption="Where they were found: " + ", ".join(marked))
+
 
 def render_entity_tab():
     """Render the entity extraction tab."""
@@ -485,17 +565,27 @@ def render_entity_tab():
 
     # Determine document type for specific extraction
     doc_type = None
-    if st.session_state.classification_result:
-        doc_type = st.session_state.classification_result.get("class")
-        st.info(f"📑 Document type detected: **{doc_type}**")
+    result = st.session_state.classification_result
+    if result and result["confirmed"]:
+        doc_type = result["class"]
+        st.info(f"📑 Document type: **{pretty_type(doc_type)}**")
+    elif result:
+        st.warning(
+            f"🤔 I'm not sure about the type. It may be: **{pretty_type(result['class'])}**. "
+            "Confirm the type in the **Classification** tab to get details for that type."
+        )
 
-    if st.button("🔍 Extract Entities", type="primary", use_container_width=True):
+    if st.button("🔍 Extract Entities", type="primary", width="stretch"):
         with st.spinner("🔎 Extracting entities..."):
             try:
                 entities = extractor.extract_all(
-                    st.session_state.document_text, doc_type
+                    st.session_state.document_text, doc_type, *(st.session_state.document_file or ())
                 )
                 st.session_state.entities = entities
+
+                budget = entities.get("budget_entities") or {}
+                show_budget(budget)
+                show_on_the_page(budget_marks(budget))
 
                 # Display common entities
                 st.markdown("### 📋 Common Entities")
@@ -522,7 +612,9 @@ def render_entity_tab():
                 with col2:
                     st.markdown("**💰 Monetary Amounts**")
                     amounts = entities.get("monetary_amounts", [])
-                    if amounts:
+                    if budget.get("tables"):  # read more carefully than the list of amounts
+                        st.caption("See the budget table above")
+                    elif amounts:
                         for a in amounts:
                             st.markdown(f"- `{a}`")
                     else:
@@ -536,6 +628,14 @@ def render_entity_tab():
                     else:
                         st.caption("No phones found")
 
+                    numbers = entities.get("tax_and_bank_numbers", [])
+                    if numbers:
+                        st.markdown("**🏦 Tax and Bank Numbers**")
+                        for number in numbers:
+                            st.markdown(f"- `{number}`")
+                        if any(number.endswith("?") for number in numbers):
+                            st.caption("A \"?\" means the last letter doesn't fit the others. Please check it.")
+
                 # Display document-specific entities
                 specific_keys = [
                     "invoice_entities",
@@ -548,11 +648,20 @@ def render_entity_tab():
                     if key in entities and entities[key]:
                         label = key.replace("_entities", "").title()
                         st.markdown(f"### 📑 {label}-Specific Entities")
+                        details = entities[key]
+                        facts = invoices.summary(details) if key == "invoice_entities" else details.items()
                         df = pd.DataFrame(
-                            list(entities[key].items()),
+                            [(name.replace("_", " ").capitalize(), value) for name, value in facts],
                             columns=["Entity", "Value"],
                         )
-                        st.dataframe(df, use_container_width=True, hide_index=True)
+                        st.dataframe(df, width="stretch", hide_index=True)
+                        if details.get("items"):
+                            st.markdown("**Items** (they add up)")
+                            table = pd.DataFrame(details["items"])
+                            table.columns = [name.capitalize() for name in table.columns]
+                            st.dataframe(table, width="stretch", hide_index=True)
+                        if key == "invoice_entities":
+                            show_on_the_page(invoice_marks(details))
 
             except Exception as e:
                 st.error(f"❌ Entity extraction failed: {str(e)}")
@@ -583,7 +692,8 @@ def render_qa_tab():
     if not st.session_state.rag_indexed:
         with st.spinner("📚 Indexing document for Q&A... (loading embedding model on first use)"):
             try:
-                num_chunks = rag.index_document(st.session_state.document_text)
+                page_starts = (st.session_state.document_metadata or {}).get("page_starts")
+                num_chunks = rag.index_document(st.session_state.document_text, page_starts)
                 if num_chunks == 0:
                     st.error("❌ No text chunks could be created from this document.")
                     return
@@ -606,7 +716,7 @@ def render_qa_tab():
     # Chat history display using st.chat_message
     for msg in st.session_state.chat_history:
         with st.chat_message(msg["role"], avatar="🧑" if msg["role"] == "user" else "🤖"):
-            st.markdown(msg["content"])
+            st.markdown(safe(msg["content"]))
 
     # Chat input
     question = st.chat_input("Ask a question about your document...")
@@ -614,7 +724,7 @@ def render_qa_tab():
     if question:
         # Display user message immediately
         with st.chat_message("user", avatar="🧑"):
-            st.markdown(question)
+            st.markdown(safe(question))
 
         # Add user message to history
         st.session_state.chat_history.append({"role": "user", "content": question})
@@ -629,13 +739,14 @@ def render_qa_tab():
                     answer = f"❌ Error: {str(e)}"
                     result = {"sources": []}
 
-            st.markdown(answer)
+            st.markdown(safe(answer))
 
             # Show sources in expander
             if result.get("sources"):
                 with st.expander("📖 Source Chunks", expanded=False):
-                    for i, source in enumerate(result["sources"]):
-                        st.markdown(f"**Chunk {i + 1}:**")
+                    pages = result.get("pages") or [""] * len(result["sources"])
+                    for i, (source, page) in enumerate(zip(result["sources"], pages)):
+                        st.markdown(f"**Chunk {i + 1}{f', page {page}' if page else ''}:**")
                         st.text(source[:300] + ("..." if len(source) > 300 else ""))
                         if i < len(result["sources"]) - 1:
                             st.markdown("---")
@@ -652,6 +763,92 @@ def render_qa_tab():
 
 
 
+
+
+# ---------------------------------------------------------------------------
+# Tab 5: Ask a whole folder
+# ---------------------------------------------------------------------------
+
+def is_this_computer() -> bool:
+    """True if the website is opened on the computer it runs on.
+
+    Only then may a folder be read. Anyone else could look into every folder.
+    """
+    return st.context.ip_address in (None, "127.0.0.1", "::1")
+
+
+def open_folder(path: str):
+    """Read the new and changed documents of a folder. Returns the library, or None."""
+    folder = os.path.expanduser(path.strip().strip("'\""))
+    if not os.path.isdir(folder):
+        st.error(f"❌ Folder not found: {folder}")
+        return None
+    bar = st.progress(0.0, "📚 Opening the folder...")
+    try:
+        library = Library(folder)
+        count = library.update(
+            lambda number, total, name: bar.progress((number - 1) / total, f"📖 {number} of {total}: {name}")
+        )
+    except OSError as e:
+        st.error(f"❌ Could not read this folder: {e}")
+        return None
+    finally:
+        bar.empty()
+    note = f"{len(library.files)} documents, {count['read']} of them new or changed."
+    if count["failed"]:
+        note += f" {count['failed']} could not be read."
+    if not library.is_saved:
+        note += " Nothing can be saved in this folder, so it will be read again next time."
+    st.session_state.library_note = note
+    return library
+
+
+def show_found(sources: list):
+    """Show the passages an answer is based on."""
+    with st.expander("📖 Found in", expanded=False):
+        for source in sources:
+            page = f", page {source['page']}" if source["page"] else ""
+            st.markdown("**File:**")
+            st.text(f"{source['file']}{page}\n{source['text'][:300]}")
+
+
+def render_folder_tab():
+    """Render the tab that answers questions from all documents of a folder."""
+    st.markdown("## 📚 Ask a Whole Folder")
+    st.markdown(
+        "The first time, every document is read once. That can take a second or more for each scan. "
+        "What was read is saved in the folder itself, in a hidden folder named `.documind`."
+    )
+
+    with st.form("folder"):
+        path = st.text_input("Folder on this computer", placeholder="~/Documents/bills")
+        opened = st.form_submit_button("Open folder")
+    if opened and path.strip():
+        st.session_state.folder_history = []
+        st.session_state.library = open_folder(path)
+
+    library = st.session_state.library
+    if library is None:
+        return
+    st.success(f"✅ {library.folder}: {st.session_state.library_note}")
+    if not library.files:
+        return
+
+    for question, result in st.session_state.folder_history:
+        with st.chat_message("user", avatar="🧑"):
+            st.markdown(safe(question))
+        with st.chat_message("assistant", avatar="🤖"):
+            st.markdown(safe(result["answer"]))
+            show_found(result["sources"])
+
+    with st.form("folder_question", clear_on_submit=True):
+        question = st.text_input("Your question", placeholder="How much did we pay for paper?")
+        asked = st.form_submit_button("Ask")
+    if asked and question.strip():
+        with st.spinner("🤔 Thinking..."):
+            result = library.ask(question)
+        st.session_state.folder_history.append((question, result))
+        st.rerun()
 
 
 # ---------------------------------------------------------------------------
@@ -672,12 +869,10 @@ def main():
     render_sidebar()
 
     # Main tabs
-    tab1, tab2, tab3, tab4 = st.tabs([
-        "📤 Upload",
-        "🏷️ Classification",
-        "🔎 Entities",
-        "💬 Q&A",
-    ])
+    names = ["📤 Upload", "🏷️ Classification", "🔎 Entities", "💬 Q&A"]
+    if is_this_computer():
+        names.append("📚 Folder")
+    tab1, tab2, tab3, tab4, *folder_tab = st.tabs(names)
 
     with tab1:
         render_upload_tab()
@@ -690,6 +885,10 @@ def main():
 
     with tab4:
         render_qa_tab()
+
+    if folder_tab:
+        with folder_tab[0]:
+            render_folder_tab()
 
 
 if __name__ == "__main__":

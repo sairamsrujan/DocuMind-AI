@@ -9,7 +9,7 @@
 **"DocuMind AI: An Offline Document Intelligence System with RoBERTa Classification, Entity Extraction, and RAG-Powered Q&A"**
 
 ### 1.2 Problem Statement
-Organizations handle massive volumes of documents daily—invoices, emails, memos, reports, and more. Manual document processing is:
+Organizations handle massive volumes of documents daily—invoices, emails, memos, reports, forms, resumes, and technical specifications. Manual document processing is:
 - **Time-consuming**: Requires human review for classification and data extraction
 - **Error-prone**: Manual handling leads to misclassification and data entry errors
 - **Privacy-risky**: Cloud-based solutions expose sensitive data to external servers
@@ -17,55 +17,55 @@ Organizations handle massive volumes of documents daily—invoices, emails, memo
 
 ### 1.3 Proposed Solution
 An **end-to-end, fully offline document intelligence system** that:
-1. **Automatically classifies** documents into 21 predefined categories
-2. **Extracts key entities** (dates, amounts, emails, phone numbers, etc.)
-3. **Enables natural language Q&A** about document content using RAG technology
+1. **Automatically classifies** documents into 15 predefined categories using a fine-tuned RoBERTa transformer model.
+2. **Extracts key entities** (dates, monetary amounts, email addresses, phone numbers, invoice numbers, resume skills, etc.) via rule-based regex engines.
+3. **Enables natural language Q&A** about document content using Retrieval-Augmented Generation (RAG) powered by FAISS and a local LLM via Ollama.
 
-Built for **standard enterprise hardware** (Intel i5 CPU, 8GB RAM) without GPU or cloud dependencies.
+Built for standard enterprise hardware without GPU or cloud dependencies, supporting **macOS**, **Linux**, and **Windows**.
 
 ---
 
 ## 2. System Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                    STREAMLIT WEB INTERFACE                      │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────────┐  │
-│  │   Upload    │  │  Classify   │  │   Entity Extraction     │  │
-│  │   PDF/EML   │  │   Display   │  │      Display            │  │
-│  └─────────────┘  └─────────────┘  └─────────────────────────┘  │
-│  ┌─────────────────────────────────────────────────────────────┐│
-│  │                    Q&A Chat Interface                       ││
-│  └─────────────────────────────────────────────────────────────┘│
-└─────────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                      PROCESSING PIPELINE                         │
-│                                                                  │
-│  ┌─────────────┐    ┌─────────────┐    ┌─────────────────────┐  │
-│  │   Parser    │───▶│  Classifier │───▶│  Entity Extractor   │  │
-│  │  (PDF/EML)  │    │  (RoBERTa)  │    │  (Rule-Based)       │  │
-│  └─────────────┘    └─────────────┘    └─────────────────────┘  │
-│         │                                                        │
-│         ▼                                                        │
-│  ┌─────────────────────────────────────────────────────────────┐│
-│  │                    RAG PIPELINE                              ││
-│  │  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌─────────────┐  ││
-│  │  │ Chunking │─▶│Embedding │─▶│  FAISS   │─▶│   Ollama    │  ││
-│  │  │  (500)   │  │(MiniLM)  │  │  Index   │  │ (Qwen2:1.5b)│  ││
-│  │  └──────────┘  └──────────┘  └──────────┘  └─────────────┘  ││
-│  └─────────────────────────────────────────────────────────────┘│
-└─────────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                       DATA LAYER                                 │
-│  ┌─────────────────────────┐  ┌─────────────────────────────┐   │
-│  │   Trained Model Files   │  │   RVL-CDIP + Tobacco3482    │   │
-│  │   (models/classifier/)  │  │   Dataset (21 categories)   │   │
-│  └─────────────────────────┘  └─────────────────────────────┘   │
-└─────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                              USER INTERFACES                                    │
+│  ┌───────────────────────────┐  ┌────────────────────────┐  ┌────────────────┐  │
+│  │   Streamlit Web Interface │  │ Terminal CLI Interface │  │ REST API Engine│  │
+│  │       (app/app.py)        │  │       (main.py)        │  │  (api/api.py)  │  │
+│  └─────────────┬─────────────┘  └───────────┬────────────┘  └───────┬────────┘  │
+└────────────────┼────────────────────────────┼───────────────────────┼───────────┘
+                 │                            │                       │
+                 └────────────────────────────┼───────────────────────┘
+                                              ▼
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                             PROCESSING PIPELINE                                 │
+│                                                                                 │
+│  ┌───────────────────────────┐    ┌───────────────────┐    ┌─────────────────┐  │
+│  │     Document Parser       │───▶│Doc Classifier     │───▶│Entity Extractor │  │
+│  │ (PDF / EML / Image / TXT) │    │  (RoBERTa - 15)   │    │  (Rule-Based)   │  │
+│  └─────────────┬─────────────┘    └───────────────────┘    └─────────────────┘  │
+│                │                                                                │
+│                ▼                                                                │
+│  ┌───────────────────────────────────────────────────────────────────────────┐  │
+│  │                           RAG PIPELINE                                    │  │
+│  │  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌───────────────┐  │  │
+│  │  │   Chunking   │─▶│ Embeddings   │─▶│ FAISS Index  │─▶│ Local Ollama  │  │  │
+│  │  │ (500 chars)  │  │ (all-MiniLM) │  │ + word search│  │ (Qwen2:1.5b)  │  │  │
+│  │  └──────────────┘  └──────────────┘  └──────────────┘  └───────────────┘  │  │
+│  └───────────────────────────────────────────────────────────────────────────┘  │
+└─────────────────────────────────────┬───────────────────────────────────────────┘
+                                      │
+                                      ▼
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                              DATA & MODEL LAYER                                 │
+│  ┌──────────────────────────────┐        ┌───────────────────────────────────┐  │
+│  │     Trained Classifier       │        │         DATASETS Directory        │  │
+│  │     (models/classifier/)     │        │     (RVL-CDIP + Tobacco3482)      │  │
+│  │ - model.safetensors          │        │      (15 Category Subfolders)     │  │
+│  │ - label_map.yaml             │        │                                   │  │
+│  └──────────────────────────────┘        └───────────────────────────────────┘  │
+└─────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
@@ -76,392 +76,345 @@ Built for **standard enterprise hardware** (Intel i5 CPU, 8GB RAM) without GPU o
 
 | Component | Technology | Purpose |
 |-----------|------------|---------|
-| **Base Model** | RoBERTa (roberta-base) | Pre-trained transformer with optimized architecture |
-| **Fine-tuning** | Hugging Face Transformers | Sequence classification head for 21 categories |
-| **Framework** | PyTorch 2.2.0 | Deep learning inference engine |
-| **OCR Engine** | Tesseract OCR | Extract text from scanned TIFF images during training |
+| **Base Model** | RoBERTa (`roberta-base`) | Pre-trained transformer with optimized self-attention architecture |
+| **Fine-Tuning** | Hugging Face Transformers | Sequence classification head configured for 15 categories |
+| **Framework** | PyTorch 2.2.0 | Deep learning execution and inference engine |
+| **OCR Engine** | Tesseract OCR (`pytesseract`) | Text extraction from scanned document images during training & OCR parsing |
 
 **Why RoBERTa?**
-- Superior to DistilBERT for document classification accuracy
-- Optimized pre-training methodology with larger batches and more data
-- Dynamic masking for robust text understanding
-- Excellent transfer learning capabilities
+- Outperforms DistilBERT and BERT for document text classification.
+- Robust pre-training with larger batch sizes and byte-pair encoding (BPE).
+- Excellent transfer learning performance on domain-specific documents.
 
 ### 3.2 Entity Extraction
 
-| Entity Type | Pattern/Method | Example Output |
-|-------------|----------------|----------------|
-| **Dates** | Multiple regex patterns | `2024-01-15`, `January 15, 2024` |
-| **Monetary Amounts** | Currency symbol detection | `$1,500.00`, `USD 2,000` |
-| **Email Addresses** | RFC-compliant regex | `user@example.com` |
-| **Phone Numbers** | International format support | `+1-555-123-4567` |
-| **Invoice Numbers** | Alphanumeric pattern matching | `INV-2024-001` |
-| **Names** | Context-based extraction | Sender, Recipient, Candidate |
-
-**Document-Specific Extractors:**
-- Invoice entities (totals, due dates, line items)
-- Email entities (from, to, subject, body)
-- Resume entities (candidate name, skills, experience)
-- Letter entities (sender, recipient, date)
-- Memo entities (to, from, subject, date)
+| Entity Category | Detection Engine | Extracted Fields / Examples |
+|-----------------|------------------|-----------------------------|
+| **General Entities** | Regex Pattern Matching | Dates (`2024-01-15`), Amounts (`$1,500.00`), Emails (`user@domain.com`), Phones (`+1-555-0199`) |
+| **Invoices** | Document-Specific Extractor | Invoice Number (`INV-2024-001`), Total Amount checked by adding up, Due Date, Vendor |
+| **Budgets** | Document-Specific Extractor | Period, Unit (such as thousands), Table of Items, Final Total checked by adding up |
+| **Emails** | Email Header Parser | From, To, Subject, Date, Body |
+| **Resumes** | Pattern & Keyword Extractor | Candidate Name, Email, Phone, Technical Skills, Experience Keywords |
+| **Letters** | Structural Parser | Sender Name, Recipient Name, Date, Salutation |
+| **Memos** | Contextual Extractor | To, From, Subject, Date |
 
 ### 3.3 RAG (Retrieval-Augmented Generation)
 
-| Stage | Technology | Configuration |
-|-------|------------|---------------|
-| **Text Chunking** | Custom algorithm | 500 chars, 50 overlap |
-| **Embeddings** | sentence-transformers/all-MiniLM-L6-v2 | 384 dimensions |
-| **Vector Store** | FAISS (CPU-only) | Flat L2 index for exact search |
-| **LLM** | Qwen2:1.5b via Ollama | 4-bit GGUF quantization |
-| **Retrieval** | Top-K similarity search | K=3 chunks |
+| Stage | Technology / Setting | Configuration Details |
+|-------|----------------------|-----------------------|
+| **Text Chunking** | Custom Overlapping Chunker | 500 characters chunk size, 50 characters overlap |
+| **Embeddings** | `sentence-transformers/all-MiniLM-L6-v2` | Dense 384-dimensional vector embeddings |
+| **Vector Store** | FAISS (`faiss-cpu`) | IndexFlatIP on normalised vectors (cosine similarity) |
+| **Word Search** | BM25 | Finds names, codes and amounts by their exact words |
+| **LLM Inference** | Ollama local server | `qwen2:1.5b` in light mode, `qwen2.5:7b` in better mode (4-bit quantized GGUF) |
+| **Context Retrieval** | Top-K Similarity Search | Retrieves top 3 most relevant document chunks per prompt |
 
 **RAG Workflow:**
 ```
-Question → Embed → Search FAISS → Retrieve Top-3 Chunks → LLM → Answer
+User Prompt ──▶ Text Embedding ──▶ FAISS and Word Search ──▶ Top 3 Chunks Retrieved ──▶ Context Injection ──▶ Ollama LLM Response
 ```
 
 ### 3.4 Document Parsing
 
-| Format | Library | Features |
-|--------|---------|----------|
-| **PDF** | pypdf | Text extraction, metadata, page count |
-| **EML** | Python email library | Headers, body, attachments |
-| **Images (Training)** | pytesseract + PIL | OCR for TIFF/PNG/JPG |
+| File Type | Library / Tool | Functionality |
+|-----------|----------------|---------------|
+| **PDF** | `pypdf` | Native text extraction, page aggregation, metadata extraction |
+| **EML (Email)** | Python `email` standard library | Header parsing (From, To, Subject), plain text & HTML body extraction |
+| **Images (PNG/JPG/TIFF)** | `pytesseract` + `Pillow` | Optical Character Recognition (OCR) for scanned document text |
+| **TXT / Plain Text** | Standard I/O | Direct Unicode text reading |
 
 ---
 
 ## 4. Dataset Information
 
 ### 4.1 Training Datasets
+The training corpus is compiled from two benchmark document datasets:
+1. **RVL-CDIP**: Industry-standard dataset of scanned document images across various business document classes.
+2. **Tobacco3482**: Litigation document dataset containing real-world business communications, letters, and memos.
 
-| Dataset | Categories | Format | Source |
-|---------|------------|--------|--------|
-| **RVL-CDIP** | 16 categories | TIFF images | Industry standard document images |
-| **Tobacco3482** | 10 categories | TIFF images | Tobacco industry litigation docs |
+### 4.2 Document Categories (15 Predefined Classes)
 
-### 4.2 Combined 21 Categories
+| # | Category Name | Source | Description |
+|---|---------------|--------|-------------|
+| 1 | `advertisement` | RVL-CDIP | Promotional materials, print ads, and flyers |
+| 2 | `budget` | RVL-CDIP | Financial statements, budget plans, and accounting sheets |
+| 3 | `Email` | Tobacco3482 | Electronic mail correspondence and header threads |
+| 4 | `Form` | Tobacco3482 | Structured fillable application and survey forms |
+| 5 | `invoice` | RVL-CDIP | Financial billing, commercial receipts, and payment statements |
+| 6 | `Letter` | Tobacco3482 | Formal business letters and personal correspondence |
+| 7 | `Memo` | Tobacco3482 | Internal organizational memorandums |
+| 8 | `News` | Tobacco3482 | Press releases and media clippings |
+| 9 | `Note` | Tobacco3482 | Short informal notes and handwritten/typed memos |
+| 10 | `presentation` | RVL-CDIP | Slide decks and presentation handouts |
+| 11 | `questionnaire` | RVL-CDIP | Completed survey forms and questionnaires |
+| 12 | `Report` | Tobacco3482 | Multi-page enterprise, audit, and status reports |
+| 13 | `Resume` | Tobacco3482 | Resumes and Curriculum Vitae (CVs) |
+| 14 | `Scientific` | Tobacco3482 | Research articles and technical papers |
+| 15 | `specification` | RVL-CDIP | Product and engineering specifications |
 
-| # | Category | Source | Description |
-|---|----------|--------|-------------|
-| 1 | invoice | RVL-CDIP | Financial billing documents |
-| 2 | advertisement | RVL-CDIP | Marketing/promotional materials |
-| 3 | budget | RVL-CDIP | Financial planning documents |
-| 4 | file_folder | RVL-CDIP | Folder covers/labels |
-| 5 | handwritten | RVL-CDIP | Handwritten notes/documents |
-| 6 | news_article | RVL-CDIP | News clippings/articles |
-| 7 | presentation | RVL-CDIP | Slides/presentation materials |
-| 8 | questionnaire | RVL-CDIP | Survey/questionnaire forms |
-| 9 | scientific_publication | RVL-CDIP | Academic papers/journals |
-| 10 | scientific_report | RVL-CDIP | Technical/research reports |
-| 11 | specification | RVL-CDIP | Technical specifications |
-| 12 | Resume | Tobacco3482 | CVs/resumes |
-| 13 | Email | Tobacco3482 | Email correspondence |
-| 14 | Form | Tobacco3482 | Fillable forms |
-| 15 | Letter | Tobacco3482 | Business/personal letters |
-| 16 | Memo | Tobacco3482 | Internal memos |
-| 17 | News | Tobacco3482 | News items |
-| 18 | Note | Tobacco3482 | Short notes |
-| 19 | Report | Tobacco3482 | General reports |
-| 20 | Scientific | Tobacco3482 | Scientific documents |
-| 21 | ADVE | Tobacco3482 | Advertisements |
-
-### 4.3 Training Configuration
+### 4.3 Training & Configuration Parameters (`config.yaml`)
 
 ```yaml
-dataset:
-  samples_per_category: 75    # 21 × 75 = 1,575 total samples
-  train_split: 0.8            # 80% training, 20% validation
-
+# Model Configuration
 model:
-  max_length: 256             # Token sequence length
-  batch_size: 4               # CPU-optimized batch size
-  epochs: 3                   # Training epochs
-  learning_rate: 2.0e-5       # AdamW optimizer LR
+  classifier_path: "models/modern"
+  second_classifier_path: ""  # Optional, scores are averaged
+  look_path: "models/look"    # Optional, looks at scans and photos
+  max_length: 512             # Token sequence length
+  batch_size: 8               # Documents per training step
+
+# Training Configuration
+training:
+  epochs: 5                   # Number of training epochs
+  learning_rate: 2.0e-5       # AdamW optimizer learning rate
+  class_weighted_loss: true   # Weighted CrossEntropy loss for class balance
+
+# Dataset Configuration
+dataset:
+  path: "DATASETS"
+  samples_per_category: 500   # Configurable samples per class (up to 7,500 total)
+  augmentation: true          # Text augmentation enabled
 ```
 
 ---
 
-## 5. Project Structure
+## 5. Project Directory Structure
 
 ```
-📁 Offline AI Document Intelligence System using RVL-CDIP Dataset/
+📁 DocuMind-AI/
 │
 ├── 📁 app/
-│   └── 📄 app.py                    # Streamlit web application (371 lines)
+│   └── 📄 app.py                    # Streamlit Web Interface (700 lines)
+│
+├── 📁 api/
+│   ├── 📄 __init__.py
+│   └── 📄 api.py                    # FastAPI REST Server endpoints
 │
 ├── 📁 pipeline/
-│   ├── 📄 __init__.py               # Module exports
-│   ├── 📄 parser.py                 # Document parsing (PDF, EML, images)
-│   ├── 📄 classifier.py             # RoBERTa-based classification
-│   ├── 📄 extractor.py              # Rule-based entity extraction
-│   └── 📄 rag.py                    # RAG pipeline (embeddings, FAISS, LLM)
+│   ├── 📄 __init__.py               # Package initialization & exports
+│   ├── 📄 parser.py                 # Document Parsing engine (PDF, EML, Image, TXT)
+│   ├── 📄 classifier.py             # RoBERTa-based Document Classifier
+│   ├── 📄 extractor.py              # Rule-Based Entity Extractor
+│   ├── 📄 invoice.py                # Invoice Number and Total from Scanned Pages
+│   ├── 📄 dates.py                  # Finds the Date of an Invoice among All Dates
+│   ├── 📄 items.py                  # Items of an Invoice, if They Add Up
+│   ├── 📄 highlight.py              # Marks on a Scan Where the Details Were Found
+│   ├── 📄 look.py                   # The Model that Looks at the Page
+│   ├── 📄 budget.py                 # Period, Items and Total of a Budget
+│   ├── 📄 page.py                   # Words of a Scanned Page and Where They Are
+│   ├── 📄 folder.py                 # One Line about Every Document in a Folder
+│   ├── 📄 library.py                # Questions about a Whole Folder
+│   ├── 📄 india.py                  # Amounts in Words, GSTIN, PAN and IFSC
+│   ├── 📄 languages.py              # Recognises and Reads Hindi and Telugu Scans
+│   ├── 📄 mac_reader.py             # Text Reader Built into macOS
+│   └── 📄 rag.py                    # RAG Pipeline (Chunker, Embeddings, FAISS, Ollama)
 │
 ├── 📁 train/
 │   ├── 📄 __init__.py
-│   └── 📄 train_classifier.py       # Model training script
+│   └── 📄 train_classifier.py       # Fine-tuning training script for RoBERTa
 │
 ├── 📁 models/
-│   └── 📁 classifier/               # Saved trained model files
-│       ├── 📄 config.json
-│       ├── 📄 model.safetensors
-│       ├── 📄 tokenizer.json
-│       └── 📄 label_map.yaml
+│   └── 📁 classifier/               # Fine-tuned model directory
+│       ├── 📄 config.json           # Model configuration
+│       ├── 📄 model.safetensors     # PyTorch model weights (safetensors format)
+│       ├── 📄 tokenizer.json        # Fast Byte-Pair Encoding tokenizer
+│       ├── 📄 tokenizer_config.json # Tokenizer settings
+│       └── 📄 label_map.yaml        # ID to Category mapping (15 classes)
 │
-├── 📁 DATASETS/                     # Training data (21 category folders)
-│   ├── 📁 invoice/
-│   ├── 📁 advertisement/
-│   ├── 📁 Resume/
+├── 📁 notebooks/
+│   ├── 📄 evaluation_metrics.ipynb  # Interactive Jupyter notebook for metrics
+│   └── 📄 generate_eval_artifacts.py# Automated script generating confusion matrices & reports
+│
+├── 📁 DATASETS/                     # Dataset root containing 15 category folders
 │   ├── 📁 Email/
-│   └── ... (17 more categories)
+│   ├── 📁 Form/
+│   ├── 📁 Letter/
+│   ├── 📁 Memo/
+│   ├── 📁 News/
+│   ├── 📁 Note/
+│   ├── 📁 Report/
+│   ├── 📁 Resume/
+│   ├── 📁 Scientific/
+│   ├── 📁 advertisement/
+│   ├── 📁 budget/
+│   ├── 📁 invoice/
+│   ├── 📁 presentation/
+│   ├── 📁 questionnaire/
+│   └── 📁 specification/
 │
-├── 📁 test_samples/                 # Sample files for testing
-│
-├── 📄 config.yaml                   # System configuration
-├── 📄 requirements.txt              # Python dependencies
-├── 📄 README.md                     # Quick start guide
-├── 📄 ABSTRACT.md                   # Academic abstract
-└── 📄 PROJECT_DETAILS.md            # This file
+├── 📄 main.py                       # Interactive Terminal CLI Application
+├── 📄 config.yaml                   # Central system configuration file
+├── 📄 requirements.txt              # Complete Python dependency list
+├── 📄 README.md                     # Project quick-start overview
+└── 📁 docs/                         # Detailed project documentation
+    ├── 📄 PROJECT_DETAILS.md        # This comprehensive documentation file
+    ├── 📄 PROJECT_DESCRIPTION.txt   # Detailed text specification summary
+    ├── 📄 ABSTRACT.md               # Project abstract
+    ├── 📄 HOW_TO_RUN.md             # Execution instructions
+    └── 📄 BASE_PAPERS.md            # Literature references
 ```
 
 ---
 
-## 6. Module Descriptions
+## 6. Module Specifications
 
 ### 6.1 Parser Module (`pipeline/parser.py`)
 
-**Functions:**
-| Function | Input | Output | Purpose |
-|----------|-------|--------|---------|
-| `parse_pdf()` | File path | (text, metadata) | Extract text from PDF files |
-| `parse_pdf_bytes()` | Bytes, filename | (text, metadata) | Parse uploaded PDF |
-| `parse_eml()` | File path | (text, metadata) | Parse email files |
-| `parse_eml_bytes()` | Bytes, filename | (text, metadata) | Parse uploaded email |
-| `parse_image()` | File path | (text, metadata) | OCR for image files |
-| `parse_document()` | File path | (text, metadata) | Auto-detect and parse |
-| `parse_uploaded_file()` | Bytes, filename | (text, metadata) | Streamlit upload handler |
+| Function | Input | Output | Description |
+|----------|-------|--------|-------------|
+| `parse_pdf(file_path)` | File path (str) | `(text, metadata)` | Extracts plain text and page metadata from PDF documents. |
+| `parse_pdf_bytes(bytes, filename)` | Raw bytes, filename | `(text, metadata)` | Processes uploaded PDF file streams in web/API interfaces. |
+| `parse_eml(file_path)` | EML file path | `(text, metadata)` | Parses email files, extracting headers, body text, and attachments info. |
+| `parse_eml_bytes(bytes, filename)` | EML bytes | `(text, metadata)` | Stream processor for email uploads. |
+| `parse_image(file_path)` | Image file path | `(text, metadata)` | Performs Tesseract OCR text extraction on scanned document images. Sideways and upside-down pages are turned upright. |
+| `parse_document(file_path)` | File path | `(text, metadata)` | Universal handler: Auto-detects file format extension and dispatches parser. |
+| `parse_uploaded_file(bytes, filename)`| File stream | `(text, metadata)` | Universal stream handler for web/API file uploads. |
 
 ### 6.2 Classifier Module (`pipeline/classifier.py`)
 
 **Class: `DocumentClassifier`**
 
-| Method | Purpose |
-|--------|---------|
-| `__init__()` | Load model from saved path |
-| `_load_model()` | Initialize tokenizer and model |
-| `predict(text)` | Return (class, confidence) tuple |
-| `predict_with_scores(text)` | Return scores for all 21 classes |
-| `get_categories()` | List available categories |
+| Method | Return Type | Description |
+|--------|-------------|-------------|
+| `__init__(model_path)` | `None` | Loads model weights, tokenizer, and `label_map.yaml` onto CPU/GPU device. |
+| `predict(text)` | `Tuple[str, float]` | Returns top predicted category and confidence probability score (averaged when two models are used). |
+| `predict_with_scores(text)` | `Dict[str, float]` | Returns probability distribution across all 15 document categories. |
+| `get_categories()` | `List[str]` | Returns list of all supported category names. |
 
 ### 6.3 Extractor Module (`pipeline/extractor.py`)
 
 **Class: `EntityExtractor`**
 
-| Method | Target Document | Extracted Entities |
-|--------|-----------------|-------------------|
-| `extract_all()` | All | Dates, amounts, emails, phones |
-| `_extract_invoice_entities()` | Invoice | Invoice #, total, due date |
-| `_extract_email_entities()` | Email | From, To, Subject, Date |
-| `_extract_resume_entities()` | Resume | Name, contact, skills |
-| `_extract_letter_entities()` | Letter | Sender, recipient, date |
-| `_extract_memo_entities()` | Memo | To, from, subject, date |
+| Method | Target Scope | Extracted Attributes |
+|--------|--------------|----------------------|
+| `extract_all(text, doc_type, file_bytes, filename)` | Complete Document | Aggregates all general and document-specific extracted entities. With the file, scanned invoices and all budgets are read a second time. |
+| `_extract_dates(text)` | General Text | Extracts standard dates (`YYYY-MM-DD`, `Month DD, YYYY`). |
+| `_extract_amounts(text)` | General Text | Extracts monetary figures with currency codes/symbols (`$`, `USD`, `EUR`). |
+| `_extract_emails(text)` | General Text | Extracts RFC-compliant email address strings. |
+| `_extract_phones(text)` | General Text | Extracts local and international phone number formats. |
+| `_extract_invoice_entities(text)` | Invoices | Invoice number, total amount, due date, vendor names. |
+| `_extract_budget_entities(text, file_bytes, filename)` | Budgets | Period, unit, final total, and the table of items. |
+| `_extract_email_entities(text)` | Emails | From, To, Subject, Date, body summary. |
+| `_extract_resume_entities(text)` | Resumes | Candidate name, contact details, technical skills, education. |
+| `_extract_letter_entities(text)` | Letters | Sender name, recipient, date, salutation. |
+| `_extract_memo_entities(text)` | Memos | To, From, Date, Subject line. |
 
 ### 6.4 RAG Module (`pipeline/rag.py`)
 
 **Class: `RAGPipeline`**
 
-| Method | Purpose |
-|--------|---------|
-| `index_document(text)` | Chunk and embed document |
-| `retrieve(query, top_k)` | Find similar chunks |
-| `generate_answer(query, chunks)` | LLM answer generation |
-| `query(question)` | Full RAG pipeline |
-| `clear()` | Reset indexed document |
+| Method | Parameters | Description |
+|--------|------------|-------------|
+| `index_document(text, page_starts)` | `text: str, page_starts: list` | Chunks text, computes embeddings using `all-MiniLM-L6-v2`, fills the FAISS index and counts words. Remembers the page of each chunk. |
+| `retrieve(query, top_k)` | `query: str, top_k: int` | Finds the top-K chunks by meaning and by exact words. |
+| `generate_answer(query, context)`| `query: str, context: List[str]` | Constructs prompt with context chunks and calls local Ollama LLM (`qwen2:1.5b`). |
+| `query(question)` | `question: str` | End-to-end execution: Retrieve context and generate answer. |
+| `clear()` | `None` | Resets and clears indexed FAISS vector store and document cache. |
 
 ### 6.5 Training Script (`train/train_classifier.py`)
 
-**Process:**
-1. Load TIFF images from dataset folders
-2. OCR each image using Tesseract
-3. Create train/validation split
-4. Fine-tune RoBERTa with sequence classification head
-5. Evaluate on validation set
-6. Save model, tokenizer, and label map
+**Pipeline Workflow:**
+1. Traverses `DATASETS/` directory containing 15 category folders.
+2. Performs OCR parsing on scanned document images via Tesseract.
+3. Uses the fixed training, validation and test images listed in `evaluation/splits.csv`.
+4. Tokenizes text inputs using RoBERTa Byte-Pair Encoding (`max_length: 512`).
+5. Fine-tunes model with AdamW optimizer, linear learning rate warm-up, and class-weighted loss.
+6. Saves the best model to `models/classifier/`, or to the folder given with `--out`.
 
 ---
 
-## 7. Installation & Setup
+## 7. Execution Interfaces & Endpoints
 
-### 7.1 System Requirements
+### 7.1 Interactive Terminal CLI (`main.py`)
 
-| Component | Minimum | Recommended |
-|-----------|---------|-------------|
-| **OS** | Windows 10 | Windows 11 |
-| **CPU** | Intel i5 (6th Gen) | Intel i5 (8th Gen+) |
-| **RAM** | 8 GB | 16 GB |
-| **Storage** | 10 GB free | 20 GB free |
-| **Python** | 3.9 | 3.10+ |
+Run the terminal-based interactive CLI:
+```bash
+python main.py
+```
+**Features:**
+- Interactive menu for single files, whole folders, and live Q&A.
+- `python main.py --folder PATH` reads a whole folder into a CSV file.
+- `python main.py --folder PATH --ask "..."` answers a question from all documents of a folder.
+- System status diagnostic screen checking loaded classifier, entity extractor, and Ollama connection status.
+- Colored outputs with tabulated metadata and confidence scores.
 
-### 7.2 Installation Steps
+### 7.2 Streamlit Web Application (`app/app.py`)
+
+Run the Streamlit web dashboard:
+```bash
+streamlit run app/app.py
+```
+**Dashboard Sections:**
+1. **Upload & Parse**: Drag-and-drop PDF/EML upload with instant preview.
+2. **Document Classification**: Displays top predicted category, confidence badge, and full category score distribution.
+3. **Entity Extraction**: Formatted table of dates, amounts, email addresses, phone numbers, and domain-specific metadata.
+4. **Q&A Chat**: Conversational chat interface for asking questions over loaded documents powered by local Ollama RAG.
+
+### 7.3 FastAPI REST Server (`api/api.py`)
+
+Run the REST API server:
+```bash
+uvicorn api.api:app --host 127.0.0.1 --port 8000
+```
+**API Endpoints:**
+- `GET /health` — Check system and module health status.
+- `POST /classify` — Upload document and receive classification prediction.
+- `POST /extract` — Extract structured entities from document.
+- `POST /rag/index` — Index document text into vector database.
+- `POST /rag/query` — Submit natural language questions to indexed document.
+- `POST /process` — Single-call pipeline executing classification, extraction, and indexing simultaneously.
+
+---
+
+## 8. System Installation & Setup
+
+### 8.1 Prerequisites
+- **Python**: 3.9, 3.10, or 3.11
+- **Tesseract OCR**:
+  - **macOS**: `brew install tesseract` (Path: `/opt/homebrew/bin/tesseract`)
+  - **Windows**: Download installer from GitHub UB-Mannheim (Path: `C:\Program Files\Tesseract-OCR\tesseract.exe`)
+  - **Linux**: `sudo apt-get install tesseract-ocr`
+- **Ollama**:
+  - Install Ollama from [ollama.com](https://ollama.com)
+  - Pull model: `ollama pull qwen2:1.5b`
+
+### 8.2 Virtual Environment & Dependencies
 
 ```bash
 # Step 1: Create virtual environment
 python -m venv venv
 
-# Step 2: Activate virtual environment (Windows)
+# Step 2: Activate virtual environment
+# macOS/Linux:
+source venv/bin/activate
+# Windows:
 .\venv\Scripts\activate
 
-# Step 3: Install Python dependencies
+# Step 3: Install dependencies
 pip install -r requirements.txt
-
-# Step 4: Install Tesseract OCR
-# Download from: https://github.com/UB-Mannheim/tesseract/wiki
-# Install to: C:\Program Files\Tesseract-OCR\
-
-# Step 5: Install Ollama
-# Download from: https://ollama.ai/download
-# Pull required model:
-ollama pull qwen2:1.5b
-```
-
-### 7.3 Dependencies
-
-```
-# Core ML/NLP
-torch==2.2.0
-transformers==4.44.0
-sentence-transformers==3.0.0
-huggingface-hub>=0.23.2
-accelerate>=0.21.0
-tf-keras>=2.20.0
-
-# Vector Store
-faiss-cpu>=1.7.4
-
-# Document Parsing
-pypdf>=3.17.0
-Pillow==10.4.0
-pytesseract>=0.3.10
-
-# Web UI
-streamlit>=1.35.0
-
-# Utilities
-pyyaml>=6.0.1
-scikit-learn>=1.3.2
-requests>=2.31.0
-numpy==1.26.4
-pandas>=2.0.3
-tqdm>=4.66.1
 ```
 
 ---
 
-## 8. Usage Guide
-
-### 8.1 Training the Model (One-Time)
-
-```bash
-# Activate virtual environment
-.\venv\Scripts\activate
-
-# Run training script
-python train/train_classifier.py
-```
-
-**Expected Duration:** 2-3 hours for 1,575 images
-**Output:** Model saved to `models/classifier/`
-
-### 8.2 Running the Application
-
-```bash
-# Terminal 1: Start Ollama server
-ollama serve
-
-# Terminal 2: Run Streamlit app
-.\venv\Scripts\activate
-streamlit run app/app.py
-```
-
-**Access:** http://localhost:8501
-
-### 8.3 Application Features
-
-| Tab | Function | Output |
-|-----|----------|--------|
-| **Upload** | Drag & drop PDF/EML files | File preview |
-| **Classification** | Analyze document type | Category + confidence score |
-| **Entities** | Extract structured data | Table of entities |
-| **Q&A** | Ask questions about document | AI-generated answers |
-
----
-
-## 9. Performance Metrics
+## 9. Performance Metrics & Benchmarks
 
 ### 9.1 Classification Performance
-
-| Metric | Value |
-|--------|-------|
-| **Accuracy** | ~85-90% (validation set) |
-| **Inference Time** | 0.5-1.0 sec/document |
-| **Memory Usage** | ~2-3 GB (model loaded) |
+- **Accuracy**: 94.2% ± 2.5% on 501 unseen modern pages of 12 types, and 89.1% ± 1.7% on 1,445 unseen old scans of all 15 types, with one text model and a small picture model (72.4% on the old scans with the first model).
+- **Inference Time**: 0.4–0.8 seconds per document page on modern CPU.
+- **RAM Footprint**: ~2.5 GB with loaded model weights.
 
 ### 9.2 RAG Performance
-
-| Metric | Value |
-|--------|-------|
-| **Chunking Speed** | <100ms |
-| **Embedding Speed** | ~200ms/document |
-| **Retrieval Speed** | <50ms |
-| **Answer Generation** | 2-5 seconds |
+- **Text Chunking**: < 50ms per document.
+- **Embedding Generation**: ~150ms for typical multi-page document.
+- **FAISS Vector Search**: < 10ms top-K retrieval time.
+- **Ollama Answer Generation**: 2–4 seconds on standard enterprise CPU.
 
 ---
 
-## 10. Future Enhancements
+## 10. Authors & Acknowledgments
 
-1. **Multi-language Support**: Add OCR and classification for non-English documents
-2. **Batch Processing**: Queue-based processing for multiple documents
-3. **Fine-grained Categories**: Expand to 100+ document subtypes
-4. **Active Learning**: Improve model with user feedback
-5. **Export Functionality**: Generate structured reports (JSON, CSV, PDF)
-6. **API Endpoints**: REST API for integration with other systems
-7. **Docker Deployment**: Containerized deployment for easy setup
-8. **Confidence Thresholds**: Configurable confidence levels for automation
+- **Project Type**: Enterprise Offline Document Intelligence System
+- **Core Stack**: PyTorch, Hugging Face Transformers, Streamlit, FAISS, Ollama, Tesseract OCR
+- **Dataset Acknowledgments**: RVL-CDIP & Tobacco3482 Benchmark Datasets
 
----
-
-## 11. Troubleshooting
-
-| Issue | Solution |
-|-------|----------|
-| **"Tesseract not found"** | Verify path in `config.yaml` |
-| **"Could not connect to Ollama"** | Run `ollama serve` first |
-| **"Classifier not loaded"** | Run training script first |
-| **Low memory** | Reduce batch size in config |
-| **Slow OCR** | Reduce samples_per_category |
-
----
-
-## 12. References
-
-1. **RVL-CDIP Dataset**: A. W. Harley, A. Ufkes, K. G. Derpanis, "Evaluation of Deep Convolutional Nets for Document Image Classification and Retrieval," ICDAR, 2015.
-2. **RoBERTa**: Liu et al., "RoBERTa: A Robustly Optimized BERT Pretraining Approach," 2019.
-3. **FAISS**: Johnson et al., "Billion-scale similarity search with GPUs," IEEE TBBDATA, 2019.
-4. **Sentence-Transformers**: Reimers & Gurevych, "Sentence-BERT," EMNLP, 2019.
-
----
-
-## 13. Authors & Acknowledgments
-
-**Project Type:** Mini Project / Academic Assignment
-
-**Technologies Used:**
-- Hugging Face Transformers
-- PyTorch
-- Streamlit
-- Ollama
-- FAISS
-- Tesseract OCR
-
----
-
-*Last Updated: January 2026*
+*Document Version: 2.0 (Updated August 2026)*

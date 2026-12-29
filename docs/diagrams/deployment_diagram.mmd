@@ -1,0 +1,24 @@
+flowchart TD
+    subgraph User Local Machine / Edge Device
+        subgraph Streamlit Web Process
+            S[Streamlit :8501]
+        end
+        subgraph Uvicorn Main Process
+            A[FastAPI :8000]
+        end
+        subgraph Local Inference Engine
+            O[Ollama Server :11434]
+            M((Qwen 1.5b Model))
+        end
+        subgraph Local File System
+            T[Tesseract OCR Binary]
+            F[(Files & FAISS Indices)]
+            P((RoBERTa Weights))
+        end
+        S -->|HTTP Calls| A
+        A -->|Binary Execution| T
+        A -->|File I/O| F
+        A -->|Loads| P
+        A -->|REST API| O
+        O --> M
+    end

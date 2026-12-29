@@ -1,0 +1,10 @@
+.git
+.github
+.mplconfig
+**/.DS_Store
+**/__pycache__
+venv
+DATASETS
+models
+notebooks
+evaluation/.cache

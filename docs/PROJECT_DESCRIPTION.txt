@@ -351,7 +351,7 @@ The system follows a modular pipeline architecture:
   The project uses a centralized YAML configuration file:
 
   - Tesseract OCR path:     /opt/homebrew/bin/tesseract
-  - Classifier model path:  models/classifier/
+  - Classifier model paths: models/classifier/ and models/classifier_2/
   - Token max length:       256
   - Batch size:             4
   - Embedding model:        sentence-transformers/all-MiniLM-L6-v2
@@ -436,9 +436,11 @@ The system follows a modular pipeline architecture:
   Document Classification:
     - Model:              Fine-tuned RoBERTa-base
     - Categories:         15 document types
-    - Training Samples:   ~1,500 OCR'd images
-    - Training Time:      ~2-3 hours on CPU
-    - Validation Accuracy: ~76% (on 15-category test set)
+    - Training Samples:   up to 200 images per type for the first model,
+                          6,957 images in total for the second
+    - Training Time:      about 3 hours for the second model (Apple M4 GPU)
+    - Test Accuracy:      77.9% (1,445 unseen images, 15 categories,
+                          two models averaged; 72.4% with the first one alone)
     - Note: Accuracy can be improved with more training data and GPU training.
 
   RAG Q&A:

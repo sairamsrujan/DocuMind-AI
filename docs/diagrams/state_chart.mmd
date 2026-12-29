@@ -1,0 +1,12 @@
+stateDiagram-v2
+    [*] --> New
+    New --> Parsing: Sent to Parser
+    Parsing --> Parsed: Text Extracted Successfully
+    Parsed --> Classifying: Sent to NLP Model
+    Classifying --> Classified: Category Ascertained
+    Classified --> Extracting_NER: Entity Analysis
+    Extracting_NER --> Indexing: FAISS Operations
+    Indexing --> Ready_For_RAG: Embeddings Saved
+    Ready_For_RAG --> [*]
+    Parsing --> Error: Corrupted/Unsupported File
+    Error --> [*]

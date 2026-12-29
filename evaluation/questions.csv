@@ -1,0 +1,111 @@
+split,question,answer,short,document
+practice,When is the next board meeting?,"March 25, 2024",,Email/email_meeting_followup.pdf
+practice,Who has to prepare the Q2 financial projections?,CFO to prepare,CFO,Email/email_meeting_followup.pdf
+practice,What is Jessica Park's phone number?,+1-212-555-0147,,Email/email_meeting_followup.pdf
+practice,How many story points did Sprint 14 reach?,38 story points,38,Email/email_project_update.pdf
+practice,Which work was moved to Sprint 15?,Mobile app push notifications,push notifications / dashboard redesign,Email/email_project_update.pdf
+practice,How much money was credited to Mr. Thompson?,$150.00,$150,Letter/letter_complaint_response.pdf
+practice,What is the reference of the complaint?,CR-2024-08819,,Letter/letter_complaint_response.pdf
+practice,Who signed the letter to James Thompson?,Maria Gonzalez,,Letter/letter_complaint_response.pdf
+practice,How much is the bank check for the property?,"$245,000.00","$245,000",Letter/letter_property_acquisition.pdf
+practice,When is the closing date of the property purchase?,"April 5, 2024",,Letter/letter_property_acquisition.pdf
+practice,Which lot is being bought?,Lot 47B,,Letter/letter_property_acquisition.pdf
+practice,How many days a week can employees work from home?,3 days per week,3 / three,Memo/memo_wfh_policy.pdf
+practice,On which days must everyone be in the office?,Tuesday and Thursday,Tuesday,Memo/memo_wfh_policy.pdf
+practice,By how much must countries cut carbon emissions?,50% by 2035,50%,News/news_climate_summit.pdf
+practice,How many countries signed the climate deal?,194 countries,194,News/news_climate_summit.pdf
+practice,When should developed countries stop using coal power?,2030,,News/news_climate_summit.pdf
+practice,How much is MegaTech paying for CloudBase?,$45 billion,$45 billion / $45B,News/news_tech_merger.pdf
+practice,Who is the CEO of MegaTech?,Amanda Torres,,News/news_tech_merger.pdf
+practice,How did CloudBase shares react to the takeover?,23.4%,,News/news_tech_merger.pdf
+practice,Which tool should be set up to track experiments?,MLflow,,Note/note_research_ideas.pdf
+practice,Which models would the ensemble combine?,DeBERTa,,Note/note_research_ideas.pdf
+practice,How big will the SaaS market be in 2027?,$440B,$440B / 440 billion,Report/report_market_research.pdf
+practice,Who leads the SaaS market by share?,Salesforce (19%),Salesforce,Report/report_market_research.pdf
+practice,Where did James Wilson study statistics?,University of Chicago,,Resume/resume_data_analyst.pdf
+practice,How much money did the data analyst save in the supply chain?,$2.5M,$2.5M / 2.5 million,Resume/resume_data_analyst.pdf
+practice,What is James Wilson's phone number?,(555) 321-9876,,Resume/resume_data_analyst.pdf
+practice,Where did Alex Martinez get an MBA?,Stanford GSB,,Resume/resume_product_manager.pdf
+practice,How many engineers and designers did the product manager lead?,18 engineers,18,Resume/resume_product_manager.pdf
+practice,Which dataset trained the climate model?,ERA5,,Scientific/scientific_climate_model.pdf
+practice,How much did the climate model lower the temperature error?,34% reduction in RMSE,34%,Scientific/scientific_climate_model.pdf
+practice,What does a king size mattress cost in the sale?,$399,,advertisement/ad_furniture_sale.pdf
+practice,From what order value is furniture delivery free?,orders over $500,$500,advertisement/ad_furniture_sale.pdf
+practice,How much does the IT department plan for cybersecurity?,"$185,000",,budget/budget_it_department.pdf
+practice,What was the IT budget the year before?,"$3,800,000",,budget/budget_it_department.pdf
+practice,Who prepared the IT budget?,Michael Torres,,budget/budget_it_department.pdf
+practice,How much goes to Google Ads?,"$150,000",,budget/budget_marketing.pdf
+practice,What does the trade show cost?,"Trade Show (TechConf 2024) .... $120,000","$120,000",budget/budget_marketing.pdf
+practice,What is the grand total of the website redesign project?,"$210,649",,budget/budget_project_proposal.pdf
+practice,Who manages the website redesign project?,Kevin O'Brien,,budget/budget_project_proposal.pdf
+practice,What do we pay the UX designer?,"$38,400",,budget/budget_project_proposal.pdf
+practice,How much was charged for shipping?,$185.00,$185,invoice/invoice_equipment.pdf
+practice,What is the total of invoice INV-EQ-78432?,"$4,490.10",,invoice/invoice_equipment.pdf
+practice,How many steel pipes were ordered?,"Steel Pipe (10ft, Grade A)     20",20,invoice/invoice_equipment.pdf
+practice,What does DataVault cost per user?,$15/user/month,$15,presentation/presentation_product_launch.pdf
+practice,When is the public launch of DataVault?,Phase 2 (May),May,presentation/presentation_product_launch.pdf
+practice,What is the ID of the customer satisfaction survey?,CS-2024-0342,,questionnaire/questionnaire_customer_satisfaction.pdf
+practice,Which file formats can be imported?,"CSV, JSON, XML, and Parquet",Parquet,specification/spec_data_platform.pdf
+practice,How is stored data encrypted?,AES-256,,specification/spec_data_platform.pdf
+practice,How much memory may the mobile app use?,150MB,150MB / 150 MB,specification/spec_mobile_app.pdf
+practice,Which Android versions are supported?,Android 12+,12+ / 12,specification/spec_mobile_app.pdf
+final,How much did lead generation grow in the Q1 campaign?,34%,,Email/email_marketing_review.pdf
+final,What does it cost now to win one new customer through marketing?,$31,,Email/email_marketing_review.pdf
+final,What was the email open rate?,28.3%,,Email/email_marketing_review.pdf
+final,What is the form number of the employee registration form?,HR-2024-0892,,Form/form_employee_registration.pdf
+final,What salary is Emily Watson offered?,"$185,000",,Letter/letter_job_offer.pdf
+final,When does the new data scientist start work?,"May 1, 2024",,Letter/letter_job_offer.pdf
+final,How many stock options come with the job offer?,"10,000 stock options","10,000",Letter/letter_job_offer.pdf
+final,From what day is spending frozen?,"April 1, 2024",,Memo/memo_budget_freeze.pdf
+final,What happens to travel budgets?,Suspended,,Memo/memo_budget_freeze.pdf
+final,Who needs to approve new equipment?,CFO pre-approval,CFO,Memo/memo_budget_freeze.pdf
+final,How long must the new passwords be?,14 characters,14,Memo/memo_security_update.pdf
+final,Where should I report a suspicious email?,security@company.com,,Memo/memo_security_update.pdf
+final,What is the extension of the IT Help Desk?,ext. 4500,4500,Memo/memo_security_update.pdf
+final,How much did the world invest in AI in 2024?,$180 billion,$180 billion / $180B,News/news_ai_investment.pdf
+final,Which country's AI market grew fastest?,India,,News/news_ai_investment.pdf
+final,What share of AI spending went to generative AI?,42%,,News/news_ai_investment.pdf
+final,What budget did Acme approve for Phase 2?,"$75,000",,Note/note_client_call.pdf
+final,When does Acme want the dashboard?,April 30,,Note/note_client_call.pdf
+final,How many end users need training before launch?,15 end users,15,Note/note_client_call.pdf
+final,Who is fixing the login bug?,Tom: Fix authentication bug,Tom,Note/note_standup_meeting.pdf
+final,Which pull requests does Alex review?,#482 and #485,482,Note/note_standup_meeting.pdf
+final,How long did the outage last?,4 hours 23 minutes,4 hours 23 minutes / 4 hours and 23 minutes,Report/report_incident_analysis.pdf
+final,What caused the system to go down?,misconfigured database connection pool,misconfigured database / connection pool,Report/report_incident_analysis.pdf
+final,How many users were hit by the outage?,"12,400 users","12,400",Report/report_incident_analysis.pdf
+final,How much revenue was lost in the outage?,"$340,000",,Report/report_incident_analysis.pdf
+final,What revenue did the Midwest make in FY2023?,$48.7M,$48.7M / 48.7 million,Report/report_sales_performance.pdf
+final,What was the Midwest customer retention rate?,91.2%,,Report/report_sales_performance.pdf
+final,Which company does Priya Sharma work for?,Google LLC,,Resume/resume_software_engineer.pdf
+final,How many microservices were moved to GCP?,40+ microservices,40+ / 40 / over 40,Resume/resume_software_engineer.pdf
+final,What is Priya Sharma's email address?,priya.sharma@email.com,,Resume/resume_software_engineer.pdf
+final,Which segmentation network had the best Dice score?,Swin-UNet,,Scientific/scientific_medical_imaging.pdf
+final,How many publications does the imaging survey cover?,247 publications,247,Scientific/scientific_medical_imaging.pdf
+final,How much did retrieval reduce hallucination?,67%,,Scientific/scientific_nlp_benchmark.pdf
+final,How many language models were compared?,12 large language models,12,Scientific/scientific_nlp_benchmark.pdf
+final,How much is the omakase sushi?,$85,,advertisement/ad_restaurant.pdf
+final,On which day is the Japanese restaurant closed?,Closed Mondays,Monday / Mondays,advertisement/ad_restaurant.pdf
+final,When is happy hour?,Mon-Fri 4-6 PM,4-6 PM / 4 PM to 6 PM / 4 to 6 PM,advertisement/ad_restaurant.pdf
+final,How heavy is the Ultrabook Pro X1?,2.1 lbs,2.1,advertisement/ad_tech_product.pdf
+final,How long does the laptop battery last?,18 hours,18,advertisement/ad_tech_product.pdf
+final,What is the total of invoice INV-2024-05291?,"TOTAL DUE:     $23,300.00","$23,300",invoice/invoice_consulting.pdf
+final,When is the consulting invoice due?,"April 20, 2024",,invoice/invoice_consulting.pdf
+final,How much is due on INV-2024-03847?,"$14,421.00",,invoice/invoice_web_services.pdf
+final,What does the SEO package cost?,"SEO Optimization Package        1   $1,500.00","$1,500",invoice/invoice_web_services.pdf
+final,How much money does NovaTech want to raise?,$35M,$35M / 35 million,presentation/presentation_investor.pdf
+final,How many people work at NovaTech?,Team of 62,62,presentation/presentation_investor.pdf
+final,What was the total revenue in Q1?,$24.3M,$24.3M / 24.3 million / 24.3M,presentation/presentation_strategy.pdf
+final,How large should the engineering team become?,from 85 to 120,120,presentation/presentation_strategy.pdf
+final,Are the answers in the employee survey anonymous?,anonymous and confidential,anonymous / yes,questionnaire/questionnaire_employee_engagement.pdf
+final,When does an API token expire?,1 hour,1 hour / one hour,specification/spec_api_design.pdf
+final,How many API requests are allowed per minute?,1000 requests/minute,"1000 / 1,000",specification/spec_api_design.pdf
+final,What is the name of the CEO's dog?,,,
+practice,How much did the company pay for its office in Tokyo?,,,
+final,Which football team won the cup?,,,
+practice,What is the Wi-Fi password of the meeting room?,,,
+final,When was the first moon landing?,,,
+practice,What is Emily Watson's date of birth?,,,
+final,How many buses does the city own?,,,
+practice,Which hospital treated James Wilson?,,,
+final,What is the price of a train ticket to Delhi?,,,
+practice,Who painted the picture in the lobby?,,,

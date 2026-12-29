@@ -5,30 +5,66 @@
 tesseract:
   path: "/opt/homebrew/bin/tesseract"
 
+# "light" for computers with 8 GB of memory, "better" for 16 GB or more.
+# "auto" looks at how much memory this computer has.
+mode: "auto"
+
 # Model Configuration
 model:
-  classifier_path: "models/classifier"
+  classifier_path: "models/modern"
+  # A second model, if you have one. In better mode, both read each document and
+  # their scores are averaged. Leave it empty ("") to use only the first one.
+  second_classifier_path: ""
+  # A small model that looks at the page itself. Only for scans and photos.
+  # Leave it empty ("") to go without: 0.1 GB less memory, but less accurate.
+  look_path: "models/look"
+  # Sorts Hindi, Telugu and other languages. It needs the embedding model
+  # "Qwen/Qwen3-Embedding-0.6B" on this computer. Without it, they are only a guess.
+  other_languages_path: "models/meaning"
   max_length: 512
-  batch_size: 4
+  # Below this confidence, the user is asked to check the document type.
+  # On the locked test set, answers at 0.9 or above were right about 97% of the time.
+  review_threshold: 0.9
+  batch_size: 8
+
+# In better mode, a model that can see looks for the total of a scanned invoice if
+# nothing else found it. Get it once with
+#   ollama pull qwen3-vl:4b-instruct
+# Without it, or with "" here, everything else works as before.
+vision:
+  model: "qwen3-vl:4b-instruct"
 
 # RAG Configuration
 rag:
+  # For Hindi or Telugu documents, use "Qwen/Qwen3-Embedding-0.6B". It is a 1.2 GB
+  # download the first time, and much slower without a GPU.
   embedding_model: "sentence-transformers/all-MiniLM-L6-v2"
   chunk_size: 500
   chunk_overlap: 50
   top_k: 3
-  llm_model: "qwen2:1.5b"
+  # "auto" uses "qwen2.5:7b" in better mode, if Ollama has it, and "qwen2:1.5b"
+  # otherwise. The larger one answers more questions right, above all in Hindi,
+  # but needs 5 GB and is slower. Get it once with
+  #   ollama pull qwen2.5:7b
+  # You can also name any other model of Ollama here.
+  llm_model: "auto"
   ollama_url: "http://localhost:11434"
+
+# API Configuration
+api:
+  max_upload_mb: 25
+  # Websites that may call the API from a browser
+  allowed_origins: ["http://localhost:8501", "http://127.0.0.1:8501"]
 
 # Dataset Configuration
 dataset:
   path: "DATASETS"
-  samples_per_category: 200
+  samples_per_category: 1000
   augmentation: true
 
 # Training Configuration
 training:
   epochs: 5
   learning_rate: 2.0e-5
-  train_split: 0.8
+  # Which images are for validation and testing is fixed in evaluation/splits.csv
   class_weighted_loss: true
