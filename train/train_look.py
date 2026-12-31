@@ -166,7 +166,7 @@ def weigh(looks: torch.Tensor, labels: np.ndarray, names: list) -> tuple:
 
     logger.info("Reading the practice pages with the text models. This takes several minutes ...")
     classifier = DocumentClassifier()
-    classifier.look = None
+    classifier.look = classifier.learned = None
     said = [classifier.predict_with_scores(text) for folder, file, text in read_texts("val")
             if right_type(DATASET_DIR / folder / file)]
     words = torch.tensor([[scores[name] for name in names] for scores in said])

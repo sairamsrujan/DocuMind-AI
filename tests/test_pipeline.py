@@ -21,6 +21,7 @@ import threading
 import time
 import unittest
 import zipfile
+import zlib
 from decimal import Decimal
 from pathlib import Path
 from unittest import mock
@@ -31,7 +32,7 @@ from PIL import Image, ImageDraw, ImageFont
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from pipeline import budget, clues, computer, dates, folder, get_models, highlight, india, invoice, languages, library, look, mac_reader, meaning, page as page_reader, parser, siglip, vision
+from pipeline import budget, clues, computer, dates, folder, get_models, highlight, india, invoice, languages, learning, library, look, mac_reader, meaning, page as page_reader, parser, siglip, vision
 from pipeline.classifier import DocumentClassifier
 from pipeline.extractor import EntityExtractor
 from pipeline.items import find_items
@@ -51,6 +52,8 @@ def setUpModule():
     """The tests never ask a real model that can see, even if this computer has one."""
     unittest.addModuleCleanup(mock.patch.stopall)
     mock.patch.object(vision, "is_ready", return_value=False).start()
+    # Nor do they read or change what the user of this computer taught the app
+    mock.patch.dict("pipeline.classifier._config", {"learning": {"folder": ""}}).start()
 
 
 def page_image(*lines):
@@ -577,7 +580,8 @@ class TwoModelTests(unittest.TestCase):
     def test_siglip_counts_for_every_kind_of_page(self):
         clf = self.classifier((["Memo", "Note"], [0.6, 0.4]), missing=("1",))
         clf.siglip = siglip.SiglipClassifier.__new__(siglip.SiglipClassifier)
-        clf.siglip.weights, clf.siglip.scores = (0.5, 0.5), lambda page: {"Note": 0.9, "Memo": 0.1}
+        clf.siglip.weights, clf.siglip.judge = (0.5, 0.5), lambda seen: {"Note": 0.9, "Memo": 0.1}
+        clf.siglip.see = lambda page: np.zeros(4)
         self.assertEqual(clf.predict("a longer text")[0], "Memo")  # no picture, so only the words count
         name, sure = clf.predict("a longer text", "a picture")
         self.assertEqual(name, "Note")
@@ -1014,6 +1018,132 @@ class SecondLookTests(unittest.TestCase):
             self.assertIsNone(vision.guess_type(self.PAGE, {"mode": "better"}))
 
 
+def by_words(text):
+    """A stand-in for the search model: texts with the same words get similar numbers."""
+    words = [np.random.default_rng(zlib.crc32(word.encode())).normal(size=384) for word in text.lower().split() or ["empty"]]
+    total = np.sum(words, 0)
+    return (total / np.linalg.norm(total)).astype(np.float32)
+
+
+class LearningTests(unittest.TestCase):
+    """The app remembers what the user corrects, and types of the user's own."""
+
+    RENT = "rental agreement between landlord and tenant for the flat monthly rent deposit notice period "
+
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder)
+        patch = mock.patch.object(learning.Learned, "_meaning", lambda self, text: by_words(text))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.learned = self.load()
+
+    def load(self):
+        return learning.Learned(self.folder / "mine", ["Letter", "invoice"])
+
+    def best(self, text, letter=0.95, picture=None):
+        scores = self.learned.apply({"Letter": letter, "invoice": 1 - letter}, text, picture)
+        self.assertAlmostEqual(sum(scores.values()), 1, places=5)
+        return max(scores.items(), key=lambda item: item[1])
+
+    def teach(self, count, **more):
+        for number in range(count):
+            self.learned.add("Rental agreement", self.RENT + f"signed by person{number} in town{number}", None, **more)
+
+    def test_a_corrected_document_is_right_the_next_time(self):
+        self.assertEqual(self.best("water bill for march number 17")[0], "Letter")
+        self.learned.add("invoice", "water bill for march number 17", None)
+        name, sure = self.best("water bill for march number 17")
+        self.assertEqual(name, "invoice")
+        self.assertGreater(sure, 0.9)  # the same document, so no question
+        self.assertAlmostEqual(self.best("dear aunt thank you for the lovely flowers")[1], 0.95, places=2)
+
+    def test_an_own_type_is_recognised_from_a_few_examples(self):
+        self.teach(2)
+        self.assertEqual(self.best("the tenant pays rent to the landlord")[0], "Letter")  # too few so far
+        self.teach(8)
+        name, sure = self.best(self.RENT + "with a garden and two parking places near the station")
+        self.assertEqual(name, "Rental agreement")
+        self.assertLess(sure, 0.9)  # by its words alone, so the user is still asked
+        self.assertEqual(self.best("dear aunt thank you for the lovely flowers")[0], "Letter")
+        self.assertEqual((self.learned.own_types, self.learned.count()), (["Rental agreement"], {"Rental agreement": 8}))
+
+    def test_pictures_count_too(self):
+        chance = np.random.default_rng(1)
+        page = chance.normal(size=1536).astype(np.float32)
+        for number in range(5):
+            self.learned.add("Certificate", f"scan{number}", page + chance.normal(size=1536) * 0.2)
+        self.assertEqual(self.best("unreadable", picture=page)[0], "Certificate")
+        self.assertEqual(self.best("unreadable", picture=chance.normal(size=1536).astype(np.float32))[0], "Letter")
+
+    def test_it_is_kept_on_this_computer_without_the_text(self):
+        self.teach(4, file="flat.pdf")
+        saved = self.learned.file.read_text(encoding="utf-8")
+        self.assertNotIn("landlord", saved)
+        self.assertIn("flat.pdf", saved)
+        with open(self.learned.file, "a", encoding="utf-8") as f:
+            f.write('{"id": "cut o')  # the computer was switched off
+        with self.assertLogs("pipeline.learning", "WARNING"):
+            self.learned = self.load()
+        self.assertEqual(self.best(self.RENT + "for a house")[0], "Rental agreement")
+
+    def test_sorting_goes_on_without_the_search_model(self):
+        self.learned.add("invoice", "water bill", None)
+        with mock.patch.object(learning.Learned, "_meaning", side_effect=OSError("not there")), \
+                self.assertLogs("pipeline.learning", "WARNING"):
+            self.assertEqual(self.best("water bill")[0], "Letter")
+            with self.assertRaisesRegex(ValueError, "connect to the internet once"):
+                self.learned.add("invoice", "gas bill", None)
+        self.assertEqual(self.learned.count(), {"invoice": 1})
+
+    def test_forgetting(self):
+        self.teach(4)
+        self.learned.add("invoice", "water bill", None)
+        self.assertEqual(self.learned.forget("Rental agreement"), 4)
+        self.assertEqual((self.learned.own_types, self.load().count()), ([], {"invoice": 1}))
+        self.assertEqual(self.best(self.RENT)[0], "Letter")
+
+    def test_the_newest_answer_for_a_document_counts(self):
+        self.learned.add("invoice", "water bill", None)
+        self.learned.add("Water bill", "water bill", None)
+        self.assertEqual(self.learned.count(), {"Water bill": 1})
+
+    def test_names(self):
+        self.assertEqual(self.learned.check_name("  INVOICE "), "invoice")
+        self.teach(1)
+        self.assertEqual(self.learned.check_name("rental  Agreement"), "Rental agreement")
+        self.assertEqual(self.learned.check_name("किराया समझौता"), "किराया समझौता")
+        for wrong in ("", "   ", "x" * 41, "=HYPERLINK(1)", "<b>bold</b>", "../../etc"):
+            with self.subTest(wrong), self.assertRaises(ValueError):
+                self.learned.check_name(wrong)
+
+    def test_the_classifier_uses_it(self):
+        class Letters(DocumentClassifier):
+            def _load_model(self):
+                self.label_map, self.is_loaded = {"Letter": 0, "invoice": 1}, True
+
+            def _read(self, texts):
+                return {"Letter": 0.95, "invoice": 0.05}
+
+        config = {"mode": "light", "model": {"classifier_path": "0"}, "learning": {"folder": str(self.folder / "mine")}}
+        with mock.patch("pipeline.classifier._config", config):
+            clf = Letters()
+        self.assertEqual(clf.learn("Water bill", "water bill for march", file="a.pdf"), "Water bill")
+        self.assertEqual(clf.predict("water bill for march")[0], "Water bill")
+        self.assertEqual(clf.get_categories(), ["Letter", "invoice", "Water bill"])
+        with self.assertRaisesRegex(ValueError, "Only English"):
+            clf.learn("invoice", "यह एक हिंदी का पृष्ठ है")
+        clf.learned = None
+        with self.assertRaisesRegex(ValueError, "turned off"):
+            clf.learn("invoice", "water bill")
+
+    def test_the_known_pages(self):
+        known = self.learned._load_known()
+        self.assertEqual(known["text"].shape, (len(known["picture"]), 384))
+        self.assertEqual(known["picture"].shape[1], 1536)
+        self.assertGreater(len(known["text"]), 1000)
+
+
 class ReviewLimitTests(unittest.TestCase):
     def test_low_confidence_needs_a_check(self):
         clf = SURE()
@@ -1109,6 +1239,49 @@ class WebsiteTypeCheckTests(unittest.TestCase):
         for case in ({"classifier": SURE}, {"ready": False}, {"filename": "a.docx"}):
             with self.subTest(case):
                 self.assertFalse(self.second_look("invoice", **case)[1])
+
+    def learning_site(self, address=None):
+        """The website with an empty memory in a folder of its own."""
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder)
+        memory = learning.Learned(folder, ["Resume", "budget", "invoice"])
+        memory._meaning = by_words
+
+        class Teachable(UNSURE):
+            def __init__(self):
+                super().__init__()
+                self.learned = memory
+
+        with mock.patch("streamlit.runtime.context.ContextProxy.ip_address", new_callable=mock.PropertyMock, return_value=address):
+            page = self.open_site(Teachable)
+            self.click(page, "Classify Document")
+            yield page, memory
+
+    def test_the_user_names_a_new_type_and_it_is_remembered(self):
+        for page, memory in self.learning_site():
+            page.selectbox[0].select_index(len(page.selectbox[0].options) - 1).run()
+            self.click(page, "Confirm")
+            self.assertIn("give the new type a name", " ".join(box.value for box in page.error))
+            page.text_input[0].input("Rental agreement").run()
+            self.click(page, "Confirm")
+            self.assertEqual(memory.count(), {"Rental agreement": 1})
+            self.assertEqual(page.session_state["classification_result"]["class"], "Rental agreement")
+            self.assertIn("I'll remember this", " ".join(box.value for box in page.success))
+            self.click(page, "Forget")
+            self.assertEqual(memory.count(), {})
+
+    def test_nothing_is_remembered_without_the_tick(self):
+        for page, memory in self.learning_site():
+            page.checkbox[0].uncheck().run()
+            page.selectbox[0].select("invoice")
+            self.click(page, "Confirm")
+            self.assertEqual((page.session_state["classification_result"]["class"], memory.count()), ("invoice", {}))
+
+    def test_visitors_from_other_computers_cannot_teach(self):
+        for page, memory in self.learning_site("192.168.1.7"):
+            self.assertEqual((len(page.checkbox), page.selectbox[0].options), (0, ["Budget", "Invoice", "Resume"]))
+            self.click(page, "Confirm")
+            self.assertEqual(memory.count(), {})
 
     def test_user_can_accept_the_guess(self):
         page = self.open_site(UNSURE)

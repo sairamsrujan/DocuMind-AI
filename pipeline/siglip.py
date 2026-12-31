@@ -51,8 +51,20 @@ class SiglipClassifier(LookClassifier):
     def _build(self, config: dict) -> SiglipModel:
         return SiglipModel(SiglipVisionModel(SiglipVisionConfig(**config["body"])), len(self.names))
 
-    def _logits(self, page: Image.Image) -> torch.Tensor:
-        return self.model(torch.from_numpy(shrink(page).copy())[None])
+    def see(self, page: Image.Image) -> np.ndarray:
+        """What the model sees on a page: 1,536 numbers. They don't depend on our document types."""
+        with torch.no_grad():
+            return self.model.see(torch.from_numpy(shrink(page).copy())[None])[0].numpy()
+
+    def judge(self, seen: np.ndarray) -> Dict[str, float]:
+        """How likely each type is, from what see() returned."""
+        with torch.no_grad():
+            found = torch.softmax(self.model.head(torch.from_numpy(seen)), -1)
+        return {self.names[i]: score for i, score in enumerate(found.tolist())}
+
+    def scores(self, page: Image.Image) -> Dict[str, float]:
+        """How likely each type is for a page, from 0 to 1."""
+        return self.judge(self.see(page))
 
     def knows(self, page: Image.Image) -> bool:
         return True

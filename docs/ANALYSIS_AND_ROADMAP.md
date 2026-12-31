@@ -171,6 +171,22 @@ SigLIP 2 is a picture model by Google (`google/siglip2-base-patch16-512`, licenc
 - **Drawing the first page of digital PDFs was tested and dropped.** With macOS's own preview tool and the same weights, the 45 sample PDFs went from 43 right to 40, and the 34 digital PDFs of the private folder from 31 to 30. The app also asked more often (17 instead of 8, and 9 instead of 6). The words of a digital PDF are exact, so the picture adds little. Nearly all of these files are made up, and the samples share one plain layout, so it is worth another test once there are real PDFs with known types. The tool for it would be pypdfium2 (about 4 MB, BSD and Apache 2.0). PyMuPDF is no choice, because of its AGPL licence.
 - Not tested: real phone photos, and Hindi and Telugu pages, where it is not used. Speed and memory were not measured on an 8 GB computer.
 
+**Learning from the user (31 December 2026)**
+
+`pipeline/learning.py` remembers documents that the user corrected, as numbers from the small search model (text) and from SigLIP (first page). Neither was trained on our types. To test it, one of the 15 types was hidden from the app and taught again with a few examples. These are practice pages. The locked exam was not used.
+
+| Average of all 15 types, in the experiment | 5 examples | 10 | 20 | Other pages wrongly given the new type (20) |
+|---|---|---|---|---|
+| Scans, with text and picture | 53% found | 71% | 83% | 1.0% |
+| Text only, like digital files | 44% | 64% | 76% | 3.0% |
+
+- The finished module was checked with four of these types (invoice, resume, memo, questionnaire). With 20 examples it found 90% on scans and 86% with text only.
+- By text alone, "sure" answers were right less than 90% of the time, so then the user is always asked, unless the document is nearly the same as a corrected one.
+- **Corrections of built-in types only count for very similar documents.** At first they changed the whole type. The corrected pages were then right, but after 87 corrections all others fell from 94.0% to 85.5%, because corrected pages are unusual ones. With the limit there was no loss (94.0%).
+- After one correction, the same page was right 40 of 40 times.
+- The goal of the plan, 90% with 20 examples, was not reached on average. The hidden types are broad, and a user's own type may be easier, but that is not tested with real documents.
+- Not possible yet: documents in Hindi, Telugu and other languages, and teaching from the terminal or the web service. What was learned is used everywhere.
+
 **A second opinion on unsure pages (31 December 2026)**
 
 The idea: when the app is unsure, a second model on the same computer guesses the type too, and if both agree, the user is not asked. In a first test with the older models, both agreed on 23 pages and all 23 were right. With the models in use now, it did not hold up. Of the practice pages, 197 are unsure (22 modern ones and 175 old scans):

@@ -473,6 +473,8 @@ def render_classification_tab():
     </div>
     """, unsafe_allow_html=True)
 
+    if result.get("note"):
+        st.success(result["note"])
     render_type_check(result)
 
     # Scores
@@ -529,18 +531,89 @@ def render_type_check(result: dict):
     with box:
         # Most likely types come first
         options = list(result["scores"])
-        choice = st.selectbox(
-            "Document type",
-            options,
-            index=options.index(result["class"]),
-            format_func=pretty_type,
-        )
+        choice = choose_type("Document type", options, options.index(result["class"]),
+                             f"of_{st.session_state.upload_id}_{result['class']}")
+        remember = can_learn() and st.checkbox(
+            "Remember this for similar documents", value=True,
+            help="Saved on this computer only, as numbers. The text of the document is not kept.")
         if st.button("✅ Confirm type"):
+            note = ""
+            try:
+                learned = load_classifier()[0].learned
+                choice = learned.check_name(choice) if learned else choice
+                if remember:
+                    page = first_page_picture(*(st.session_state.document_file or (None, "")))
+                    name = (st.session_state.document_metadata or {}).get("filename", "")
+                    with st.spinner("🎓 Remembering..."):
+                        load_classifier()[0].learn(choice, st.session_state.document_text, page, name)
+                    note = f"🎓 I'll remember this as **{pretty_type(choice)}** for similar documents."
+            except ValueError as e:
+                st.error(str(e))
+                return
             st.session_state.classification_result = {
-                **result, "class": choice, "confirmed": True, "chosen_by_user": True,
+                **result, "class": choice, "confirmed": True, "chosen_by_user": True, "note": note,
+                "scores": {choice: 0.0, **result["scores"]},
             }
             st.session_state.entities = None
             st.rerun()
+
+
+NEW_TYPE = "➕ A new type of my own"
+
+
+def can_learn() -> bool:
+    """Only the user of this computer may teach the app, not a visitor from another one."""
+    classifier, is_loaded = load_classifier()
+    return bool(is_loaded and classifier.learned is not None and is_this_computer())
+
+
+def choose_type(label: str, options: list, index: int, key: str) -> str:
+    """A list of types. The last one lets the user name a new type."""
+    if can_learn():
+        options = [*options, NEW_TYPE]
+    choice = st.selectbox(label, options, index=index, key=f"type_{key}",
+                          format_func=lambda name: name if name == NEW_TYPE else pretty_type(name))
+    if choice == NEW_TYPE:
+        return st.text_input("Name of the new type", placeholder="Rental agreement", key=f"name_{key}")
+    return choice
+
+
+def render_learned():
+    """What the app learned from the user: see it, teach more, or forget it."""
+    if not can_learn():
+        return
+    classifier, _ = load_classifier()
+    examples = classifier.learned.count()
+    with st.expander(f"🎓 What I learned from you ({len(examples)} types)" if examples else "🎓 Teach me your own types"):
+        for name, count in sorted(examples.items(), key=lambda item: item[0].lower()):
+            left, right = st.columns([4, 1])
+            left.markdown(f"**{pretty_type(name)}**: {count} example{'s' if count > 1 else ''}")
+            if right.button("Forget", key=f"forget_{name}"):
+                classifier.learned.forget(name)
+                st.rerun()
+        st.caption("Show me several documents of one type. From 3 examples on I start to recognise a new type, "
+                   "and 10 to 20 are better. The documents stay on this computer, and their text is not kept.")
+        files = st.file_uploader("Documents of one type", type=["pdf", "eml", "docx", "png", "jpg", "jpeg", "tif", "tiff", "bmp"],
+                                 accept_multiple_files=True, key="teach_files")
+        types = sorted(classifier.get_categories(), key=str.lower)
+        choice = choose_type("What are they?", types, len(types), "to_teach")
+        if st.button("🎓 Learn this type", disabled=not files):
+            learned, problems = 0, []
+            for number, file in enumerate(files):
+                with st.spinner(f"Reading {number + 1} of {len(files)}: {file.name}"):
+                    try:
+                        choice = classifier.learned.check_name(choice)
+                        text, _ = parse_uploaded_file(file.getvalue(), file.name)
+                        if not text.strip():
+                            raise ValueError("no text could be read")
+                        classifier.learn(choice, text, first_page_picture(file.getvalue(), file.name), file.name)
+                        learned += 1
+                    except Exception as e:  # one broken file must not stop the others
+                        problems.append(f"{file.name}: {e}")
+            if learned:
+                st.success(f"I learned **{pretty_type(choice)}** from {learned} document{'s' if learned > 1 else ''}.")
+            for problem in problems:
+                st.warning(problem)
 
 
 # ---------------------------------------------------------------------------
@@ -904,6 +977,7 @@ def main():
 
     with tab2:
         render_classification_tab()
+        render_learned()
 
     with tab3:
         render_entity_tab()

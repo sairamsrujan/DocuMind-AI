@@ -182,6 +182,7 @@ def main():
     from pipeline.parser import first_page_picture
 
     classifier = DocumentClassifier(args.model)
+    classifier.learned = None  # what a user taught it must not change the scores
     if not classifier.is_loaded:
         raise SystemExit("No trained model found. Run: python train/train_classifier.py")
 

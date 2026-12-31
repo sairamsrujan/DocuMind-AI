@@ -30,6 +30,11 @@ model:
   review_threshold: 0.9
   batch_size: 8
 
+# DocuMind remembers the types you correct, and types of your own. This is the folder for
+# them. The text of your documents is not kept. Leave it empty ("") to turn this off.
+learning:
+  folder: "my_corrections"
+
 # In better mode, a model that can see looks for the total of a scanned invoice if
 # nothing else found it. On the website, it can also take a second look at a scan when
 # the app is unsure of its type. Get it once with
