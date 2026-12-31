@@ -900,6 +900,26 @@ class GetModelsTests(unittest.TestCase):
         self.assertFalse((self.folder / "models" / "bad").exists())
 
 
+class SecondLookTests(unittest.TestCase):
+    """If the type of a scan is unsure, the user can ask a model that can see."""
+
+    PAGE = Image.new("RGB", (1200, 1600), "white")
+
+    def test_the_question_and_its_answers(self):
+        from evaluation.evaluate import categories
+
+        self.assertEqual(sorted(vision._LETTERS.values()), categories())  # every type can be chosen
+        with mock.patch.object(vision.requests, "post") as post:
+            for says, expected in (("L", "invoice"), (" A\n", "Email"), ("Z", None), ("", None)):
+                post.return_value.json.return_value = {"response": says}
+                self.assertEqual(vision.guess_type(self.PAGE, {"mode": "better"}), expected)
+            sent = post.call_args.kwargs["json"]
+            self.assertIn("L. an invoice, bill or receipt", sent["prompt"])
+            self.assertEqual(max(Image.open(io.BytesIO(base64.b64decode(sent["images"][0]))).size), 896)
+            post.side_effect = vision.requests.exceptions.ReadTimeout()
+            self.assertIsNone(vision.guess_type(self.PAGE, {"mode": "better"}))
+
+
 class ReviewLimitTests(unittest.TestCase):
     def test_low_confidence_needs_a_check(self):
         clf = SURE()
@@ -964,6 +984,37 @@ class WebsiteTypeCheckTests(unittest.TestCase):
             page.session_state["entities"]["invoice_entities"],
             {"invoice_number": "INV-77", "total_amount": "1,180.00"},
         )
+
+    def second_look(self, says, classifier=UNSURE, filename="a.png", ready=True):
+        """Classify a scan and take the second look, if it is offered. Returns the page and if it was."""
+        with mock.patch.object(vision, "is_ready", return_value=ready), \
+                mock.patch.object(vision, "guess_type", return_value=says) as asked:
+            page = self.open_site(classifier)
+            page.session_state["document_file"] = (to_bytes(page_image("Invoice No: INV-77"), "PNG"), filename)
+            self.click(page, "Classify Document")
+            asked.assert_not_called()  # it takes time, so only on request
+            offered = any("second look" in button.label for button in page.button)
+            if offered:
+                self.click(page, "second look")
+                self.assertFalse(any("second look" in button.label for button in page.button))
+                page.run()
+                asked.assert_called_once()  # the answer is kept
+        return page, offered
+
+    def test_a_second_look_is_only_a_hint(self):
+        for says, hint in (("invoice", "says **Invoice**"), ("budget", "also says **Budget**"), (None, "no answer")):
+            with self.subTest(says):
+                page, offered = self.second_look(says)
+                self.assertTrue(offered)
+                self.assertIn(hint, " ".join(box.value for box in page.info))
+                self.assertIn("not sure", self.shown(page))  # the user still decides
+                result = page.session_state["classification_result"]
+                self.assertEqual((result["class"], result["confirmed"]), ("budget", False))
+
+    def test_a_second_look_is_only_offered_when_it_can_help(self):
+        for case in ({"classifier": SURE}, {"ready": False}, {"filename": "a.docx"}):
+            with self.subTest(case):
+                self.assertFalse(self.second_look("invoice", **case)[1])
 
     def test_user_can_accept_the_guess(self):
         page = self.open_site(UNSURE)
