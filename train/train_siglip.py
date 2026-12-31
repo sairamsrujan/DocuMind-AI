@@ -114,7 +114,7 @@ def rest_of_the_app(files: list, names: list) -> torch.Tensor:
 
     logger.info("Reading the practice pages with the rest of the app. This takes several minutes ...")
     classifier = DocumentClassifier()
-    classifier.siglip = None
+    classifier.siglip = classifier.learned = None
     said = [classifier.predict_with_scores(text, first_page_picture(Path(file).read_bytes(), file))
             for file, text in zip(files, read_files([Path(file) for file in files]))]
     return torch.tensor([[scores[name] for name in names] for scores in said])

@@ -108,6 +108,10 @@ What this means for the next steps: the text model has little left to gain on mo
 
 **The goal was not reached.** On 197 unsure practice pages, both models agreed on 82 and were right on 67 of them (82%). That is too few to stop asking the user, so the second opinion never decides. It is now a button on the website, "Take a second look". The details are in [ANALYSIS_AND_ROADMAP.md](ANALYSIS_AND_ROADMAP.md).
 
+### Step 4, done on 31 December 2026
+
+The app remembers corrections and learns types of the user's own. With 20 examples, it finds 83% of a hidden type on scans and 76% by text alone, on average. The goal was 90%. The details are in [ANALYSIS_AND_ROADMAP.md](ANALYSIS_AND_ROADMAP.md).
+
 Rules that stay: everything offline, each exam once per finished setup, and nothing goes online without a yes.
 
 ## 6. Sources

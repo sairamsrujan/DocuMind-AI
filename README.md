@@ -225,6 +225,7 @@ Edit `config.yaml` to customize:
 - `second_classifier_path`: a second trained model, if you have one. In better mode, both read each document and their scores are averaged
 - `look_path`: a small model that looks at the page itself, for old scans. It needs only about 0.1 GB
 - `siglip_path`: SigLIP 2, a stronger model that looks at the page, for every kind of scan and photo. It needs about 0.5 GB of memory and 0.2 to 0.3 seconds a page
+- `learning`: the folder where DocuMind remembers the types you correct and types of your own. Leave it empty to turn this off
 - `llm_model`: the model that writes the answers. `auto` picks the best one that fits your computer
 - `vision`: a model that can see. It looks for the total of a scanned invoice when nothing else found it. On the website, it can also take a second look at a scan when the app is unsure of its type
 - `embedding_model`: the search model. Another one finds Hindi and Telugu pages much better, but is slower
@@ -277,6 +278,12 @@ Callers then send it in the `X-API-Key` header. The upload size limit is in `con
 Documents in languages other than English, Hindi and Telugu can't be read yet, and may get a wrong type.
 
 ---
+
+### Teach it your own types
+
+If a type is wrong, change it on the website and leave "Remember this for similar documents" ticked. You can also add a type of your own, such as "Rental agreement": open **Teach me your own types** below the classification, and add a few documents. It starts to recognise a new type from 3 examples on, and 10 to 20 are better.
+
+What it learned stays in `my_corrections/` on your computer: the type, the file name, the date, and numbers that stand for the document, but not its text. **Forget** removes it again. This works for English documents so far.
 
 ### Check the accuracy yourself
 

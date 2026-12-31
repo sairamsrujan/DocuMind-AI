@@ -40,5 +40,8 @@ test_results.csv
 # Gemini
 .gemini/
 
+# What DocuMind learned from the user. Private.
+my_corrections/
+
 # Saved OCR text for scoring
 evaluation/.cache/

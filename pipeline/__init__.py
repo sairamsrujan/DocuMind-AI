@@ -10,6 +10,7 @@ DocuMind AI Pipeline Modules
 - folder: One line about every document in a folder, as a CSV file
 - library: Questions about all documents of a folder
 - look, siglip: Models that look at the page of a scan or photo
+- learning: Remembers the types that the user corrects, and the user's own types
 - meaning: Documents in Hindi, Telugu and other languages
 - vision: Asks a model that can see for what was missed on an invoice, or for a second look at the type
 - rag: RAG pipeline (embeddings, FAISS, LLM)

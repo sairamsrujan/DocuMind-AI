@@ -81,6 +81,14 @@ class DocumentClassifier:
 
                 self.siglip = self._load_eyes(SiglipClassifier, os.path.join(root, _config["model"]["siglip_path"]))
 
+        # What the user corrected. It is shared by everything that sorts on this computer.
+        self.learned = None
+        folder = None if model_path else (_config.get("learning") or {}).get("folder")
+        if self.is_loaded and folder:
+            from .learning import Learned
+
+            self.learned = Learned(os.path.join(root, folder), list(self.label_map))
+
     def _load_model(self):
         """Load every model that is present. One is enough to work."""
         found = []
@@ -192,7 +200,7 @@ class DocumentClassifier:
                     scores[names[i]] += probability / len(self.models) / len(texts)
         return scores
 
-    def _by_words_and_look(self, text: str, page, metadata: Optional[dict], is_english: bool) -> Dict[str, float]:
+    def _by_words_and_look(self, text: str, page, metadata: Optional[dict], is_english: bool, seen=None) -> Dict[str, float]:
         """The scores of the text models, together with what the page looks like."""
         is_old_scan = page is not None and self.look is not None and self.look.knows(page)
         if page is not None and self.look and (not is_english or len(text.strip()) <= 10):
@@ -207,8 +215,8 @@ class DocumentClassifier:
             is_guess = not is_english
         if is_guess:
             scores = {name: score / 2 + 0.5 / len(scores) for name, score in scores.items()}
-        if page is not None and self.siglip and is_english:  # not tested with other languages
-            scores = self.siglip.mix(scores, self.siglip.scores(page))
+        if seen is not None:
+            scores = self.siglip.mix(scores, self.siglip.judge(seen))
         return scores
 
     def predict_with_scores(self, text: str, page=None, metadata: Optional[dict] = None) -> Dict[str, float]:
@@ -235,14 +243,43 @@ class DocumentClassifier:
         is_english = _is_english(text)  # the text models only learned from English
         if not is_english:
             scores = self._other_language(text)
+        seen = self._see(page, is_english)
         if scores is None:
-            scores = self._by_words_and_look(text, page, metadata, is_english)
+            scores = self._by_words_and_look(text, page, metadata, is_english, seen)
 
         known = clues.type_from_file(text, metadata)
         if known in scores:
             scores = {name: (1 - clues.SURE) * score + clues.SURE * (name == known) for name, score in scores.items()}
 
+        if self.learned and is_english:  # the search model behind it only knows English
+            scores = self.learned.apply(scores, text, seen)
+
         return dict(sorted(scores.items(), key=lambda x: x[1], reverse=True))
+
+    def _see(self, page, is_english: bool):
+        """What SigLIP sees on a page. It was not tested with other languages."""
+        return self.siglip.see(page) if page is not None and self.siglip and is_english else None
+
+    def learn(self, name: str, text: str, page=None, file: str = "") -> str:
+        """
+        Remember a document as an example of a type, for documents like it.
+
+        Args:
+            name: One of the known types, or a new one of the user's own.
+            text, page: The same as for predict().
+            file: The file name, so that the user recognises the example.
+
+        Returns:
+            The name of the type as it is saved.
+
+        Raises:
+            ValueError: If it can't be learned, with a message for the user.
+        """
+        if self.learned is None:
+            raise ValueError("Learning is turned off in config.yaml.")
+        if not _is_english(text):
+            raise ValueError("Only English documents can be remembered so far.")
+        return self.learned.add(name, text, self._see(page, True), file)
 
     def needs_review(self, confidence: float) -> bool:
         """True when the user should check the document type."""
@@ -255,6 +292,4 @@ class DocumentClassifier:
         Returns:
             List of category names.
         """
-        if self.label_map:
-            return list(self.label_map.keys())
-        return []
+        return [*self.label_map, *(self.learned.own_types if self.learned else [])]
