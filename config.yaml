@@ -11,24 +11,28 @@ mode: "auto"
 
 # Model Configuration
 model:
-  classifier_path: "models/modern"
+  classifier_path: "models/modern_clean"
   # A second model, if you have one. In better mode, both read each document and
   # their scores are averaged. Leave it empty ("") to use only the first one.
   second_classifier_path: ""
   # A small model that looks at the page itself. Only for scans and photos.
   # Leave it empty ("") to go without: 0.1 GB less memory, but less accurate.
-  look_path: "models/look"
+  look_path: "models/look_clean"
+  # SigLIP 2, a stronger model that looks at the page. It helps with every kind of scan and
+  # photo, above all modern ones. Leave it empty ("") to go without: 0.5 GB less memory.
+  siglip_path: "models/siglip"
   # Sorts Hindi, Telugu and other languages. It needs the embedding model
   # "Qwen/Qwen3-Embedding-0.6B" on this computer. Without it, they are only a guess.
   other_languages_path: "models/meaning"
   max_length: 512
   # Below this confidence, the user is asked to check the document type.
-  # On the locked test set, answers at 0.9 or above were right about 97% of the time.
+  # On the locked pages, answers at 0.9 or above were right about 98% of the time.
   review_threshold: 0.9
   batch_size: 8
 
 # In better mode, a model that can see looks for the total of a scanned invoice if
-# nothing else found it. Get it once with
+# nothing else found it. On the website, it can also take a second look at a scan when
+# the app is unsure of its type. Get it once with
 #   ollama pull qwen3-vl:4b-instruct
 # Without it, or with "" here, everything else works as before.
 vision:

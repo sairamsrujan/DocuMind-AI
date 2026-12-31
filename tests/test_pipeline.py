@@ -31,7 +31,7 @@ from PIL import Image, ImageDraw, ImageFont
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from pipeline import budget, clues, computer, dates, folder, get_models, highlight, india, invoice, languages, library, look, mac_reader, meaning, page as page_reader, parser, vision
+from pipeline import budget, clues, computer, dates, folder, get_models, highlight, india, invoice, languages, library, look, mac_reader, meaning, page as page_reader, parser, siglip, vision
 from pipeline.classifier import DocumentClassifier
 from pipeline.extractor import EntityExtractor
 from pipeline.items import find_items
@@ -572,6 +572,25 @@ class TwoModelTests(unittest.TestCase):
         self.assertEqual(clf.predict("a longer text", "a picture"), clf.predict("a longer text"))
         self.assertAlmostEqual(clf.predict("Hi", "a picture")[1], 0.9 / 2 + 0.25, places=5)
 
+    def test_siglip_counts_for_every_kind_of_page(self):
+        clf = self.classifier((["Memo", "Note"], [0.6, 0.4]), missing=("1",))
+        clf.siglip = siglip.SiglipClassifier.__new__(siglip.SiglipClassifier)
+        clf.siglip.weights, clf.siglip.scores = (0.5, 0.5), lambda page: {"Note": 0.9, "Memo": 0.1}
+        self.assertEqual(clf.predict("a longer text")[0], "Memo")  # no picture, so only the words count
+        name, sure = clf.predict("a longer text", "a picture")
+        self.assertEqual(name, "Note")
+        self.assertAlmostEqual(sure, 0.36 ** 0.5 / (0.36 ** 0.5 + 0.06 ** 0.5), places=3)
+        # Together with the other page model, on an old scan
+        clf.look = look.LookClassifier.__new__(look.LookClassifier)
+        clf.look.weights, clf.look.scores = (1, 1), lambda page: {"Note": 0.5, "Memo": 0.5}
+        clf.look.knows = lambda page: True
+        self.assertAlmostEqual(clf.predict("a longer text", "a picture")[1], sure, places=3)
+        # It was only tested with English pages
+        hindi = "यह एक हिंदी का पृष्ठ है"
+        scores = clf.predict_with_scores(hindi, "a picture")
+        clf.siglip = None
+        self.assertEqual(scores, clf.predict_with_scores(hindi, "a picture"))
+
     def test_the_file_itself_counts_too(self):
         clf = self.classifier((["Memo", "presentation"], [0.9, 0.1]), missing=("1",))
         slides = {"format": "pdf", "page_count": 3, "wide_pages": 3, "page_starts": [0, 5, 9]}
@@ -664,6 +683,58 @@ class TwoModelTests(unittest.TestCase):
             with mock.patch.object(DocumentClassifier, "_load_model"):
                 clf.__init__("some/folder")
         self.assertEqual(clf.model_paths, ["some/folder"])
+
+
+class SiglipTests(unittest.TestCase):
+    """The model that looks at every kind of page, here a tiny one that has learned nothing."""
+
+    BODY = {"hidden_size": 8, "intermediate_size": 16, "num_hidden_layers": 1, "num_attention_heads": 2,
+            "image_size": 512, "patch_size": 128}
+
+    def setUp(self):
+        from safetensors.torch import save_file
+        from transformers import SiglipVisionConfig, SiglipVisionModel
+
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder)
+        model = siglip.SiglipModel(SiglipVisionModel(SiglipVisionConfig(**self.BODY)), 2)
+        save_file({name: value.half().contiguous() for name, value in model.state_dict().items()},
+                  self.folder / "model.safetensors")
+        (self.folder / "config.json").write_text(json.dumps({"words_weight": 0.5, "look_weight": 0.6, "body": self.BODY}))
+        (self.folder / "label_map.yaml").write_text("Memo: 0\nNote: 1\n")
+
+    def classifier(self, path, types=("Memo", "Note")):
+        class Words(DocumentClassifier):
+            def _load_model(self):
+                self.label_map, self.is_loaded = {name: i for i, name in enumerate(types)}, True
+
+        config = {"mode": "better", "model": {"classifier_path": "0", "siglip_path": str(path)}}
+        with mock.patch("pipeline.classifier._config", config):
+            return Words()
+
+    def test_it_gives_scores_for_any_picture(self):
+        clf = self.classifier(self.folder)
+        self.assertEqual((clf.siglip.weights, clf.model_paths[-1]), ((0.5, 0.6), str(self.folder)))
+        for page in (Image.new("RGB", (3000, 4000), "white"), Image.new("1", (90, 40)), Image.new("RGBA", (700, 700)),
+                     page_image("Memo")):
+            scores = clf.siglip.scores(page)
+            self.assertEqual(set(scores), {"Memo", "Note"})
+            self.assertAlmostEqual(sum(scores.values()), 1, places=5)
+
+    def test_the_app_works_without_it(self):
+        self.assertIsNone(self.classifier("").siglip)
+        self.assertIsNone(self.classifier(self.folder / "missing").siglip)
+        with self.assertLogs("pipeline.classifier", "WARNING"):
+            self.assertIsNone(self.classifier(self.folder, ("Memo", "invoice")).siglip)  # it knows other types
+        (self.folder / "config.json").write_text("broken")
+        with self.assertLogs("pipeline.classifier", "ERROR"):
+            self.assertIsNone(self.classifier(self.folder).siglip)
+
+    def test_every_page_gets_the_same_size_and_sharpness(self):
+        page = Image.effect_noise((2000, 2600), 90)
+        self.assertEqual(siglip.shrink(page).shape, (512, 512))
+        softer = page.resize((769, 1000), Image.BOX)
+        self.assertLess(np.abs(siglip.shrink(page).astype(int) - siglip.shrink(softer)).max(), 3)
 
 
 def blank_pdf(*sizes, turn=0):
@@ -875,6 +946,27 @@ class GetModelsTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertTrue(get_models.get_model(pack_models.pack(layer, self.folder), self.address, self.folder))
         self.assertEqual((self.folder / "models" / "meaning" / "meaning.json").read_text(), "{}")
+
+    def test_every_model_in_the_settings_can_be_downloaded(self):
+        import yaml
+
+        settings = yaml.safe_load((PROJECT_ROOT / "config.yaml").read_text(encoding="utf-8"))["model"]
+        needed = {settings[key] for key in settings if key.endswith("_path") and settings[key]}
+        published = json.loads(get_models.LIST.read_text(encoding="utf-8"))
+        self.assertEqual({f"models/{model['name']}" for model in published["models"]}, needed)
+        self.assertEqual(published["address"], pack_models.ADDRESS)
+
+    def test_the_licence_travels_with_the_model(self):
+        import yaml
+
+        settings = yaml.safe_load((PROJECT_ROOT / "config.yaml").read_text(encoding="utf-8"))["model"]
+        borrowed = {key for key in settings if key.endswith("_path")} - {"second_classifier_path", "other_languages_path"}
+        self.assertEqual(set(pack_models.ORIGINS), borrowed)
+        for origin, licence in ((pack_models.ORIGINS["siglip_path"], "Apache License"), (pack_models.ORIGINS["classifier_path"], "MIT License")):
+            pack_models.pack(self.folder / "trained" / "tiny", self.folder, origin)
+            with zipfile.ZipFile(self.folder / "tiny.zip") as packed:
+                self.assertIn("Changed by DocuMind AI", packed.read("NOTICE.txt").decode())
+                self.assertIn(licence, packed.read("LICENSE.txt").decode())
 
     def test_a_changed_file_is_refused(self):
         with open(self.folder / self.model["file"], "ab") as f:

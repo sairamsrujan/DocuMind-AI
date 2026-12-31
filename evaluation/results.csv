@@ -17,3 +17,14 @@ date,split,name,model,images,accuracy,margin,asks_user,accuracy_when_sure
 2026-12-29,modern-check,"One text model that also learned modern pages, and the look",b895798c+71c50a27,249,0.9503,0.0311,0.1566,0.9905
 2026-12-29,modern-exam,"One text model that also learned modern pages, and the look",b895798c+71c50a27,501,0.9420,0.0248,0.1557,0.9811
 2026-12-29,test,"One text model that also learned modern pages, and the look",b895798c+71c50a27,1445,0.8907,0.0166,0.2478,0.9641
+2026-12-31,modern-exam,"Text model and look, both trained on corrected labels",da8a7327+dc807b77,501,0.9405,0.0251,0.0938,0.9758
+2026-12-31,modern-exam,"Models in use, scored again with right labels",b895798c+71c50a27,501,0.9420,0.0248,0.1557,0.9811
+2026-12-31,test,"Text model and look, both trained on corrected labels",da8a7327+dc807b77,1445,0.8592,0.0182,0.1910,0.9350
+2026-12-31,test,"Models in use, scored again with right labels",b895798c+71c50a27,1445,0.8907,0.0166,0.2478,0.9641
+2026-12-31,test-right-labels,"Text model and look, both trained on corrected labels",da8a7327+dc807b77,1342,0.9237,0.0149,0.1617,0.9787
+2026-12-31,test-right-labels,"Models in use, scored again with right labels",b895798c+71c50a27,1342,0.9072,0.0161,0.2206,0.9694
+2026-12-31,modern-check,The app after switching to the models trained on corrected labels,da8a7327+dc807b77,249,0.9264,0.0361,0.0884,0.9824
+2026-12-31,modern-exam,"SigLIP 2 base mixed with the app (experiment, not in the app yet)",da8a7327+dc807b77+47a907d0+25b2cf28,501,0.9662,0.0201,0.0579,0.9958
+2026-12-31,test-right-labels,"SigLIP 2 base mixed with the app (experiment, not in the app yet)",da8a7327+dc807b77+47a907d0+25b2cf28,1342,0.9370,0.0137,0.1654,0.9902
+2026-12-31,test,"SigLIP 2 base mixed with the app (experiment, not in the app yet)",da8a7327+dc807b77+47a907d0+25b2cf28,1445,0.8712,0.0176,0.2055,0.9469
+2026-12-31,modern-check,The app with SigLIP 2 built in,da8a7327+dc807b77+10853716,249,0.9638,0.0263,0.0643,1.0000

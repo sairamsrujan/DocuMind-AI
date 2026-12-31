@@ -70,7 +70,7 @@ def read_one(path: Path, classifier, extractor) -> Dict[str, str]:
     text, metadata = parse_document(str(path))
     page = first_page_picture(path.read_bytes(), path.name)
     if not text.strip():
-        if page is None or not classifier.look:
+        if page is None or not (classifier.look or classifier.siglip):
             return {"please_check": "no text could be read"}
         # Handwriting or a picture: the look of the page still says something
         doc_type, confidence = classifier.predict("", page)

@@ -187,7 +187,7 @@ def main():
 
     rows, right_rows = [], []
     for category, file, text in tqdm(read_texts(args.split), desc="Classifying"):
-        page = first_page_picture((DATASET_DIR / category / file).read_bytes(), file) if classifier.look else None
+        page = first_page_picture((DATASET_DIR / category / file).read_bytes(), file) if classifier.look or classifier.siglip else None
         predicted, confidence = classifier.predict(text, page)
         rows.append((category, predicted, confidence))
         if right_type(DATASET_DIR / category / file):

@@ -194,6 +194,36 @@ class RealPagesTests(unittest.TestCase):
         self.assertEqual(len(seen), 252 + 249)
         self.assertFalse(set(seen) & set(self.modern.pages_for("exam")))
 
+    def test_siglip_never_sees_locked_pages(self):
+        from train import train_siglip
+
+        asked = []
+
+        def files_for(split, name):
+            asked.append(split)
+            return [Path(name) / f"{split}{i}.tif" for i in range(3)]
+
+        with mock.patch.object(train_siglip, "files_for", files_for):
+            pages = train_siglip.choose_pages(2)
+        self.assertEqual(set(asked), {"train", "val"})  # never "test"
+        self.assertEqual([len(pages[part]) for part in ("train", "val", "learn", "check")], [15 * 2, 15 * 3, 252, 249])
+        seen = {Path(file) for found in pages.values() for file, _ in found}
+        self.assertFalse(seen & set(self.modern.pages_for("exam")))
+
+    def test_the_layer_on_top_of_siglip_learns(self):
+        import numpy as np
+        import torch
+        from train import train_siglip
+
+        types = np.arange(300) % 3
+        seen = np.random.default_rng(1).normal(5, 2, (300, 8)).astype(np.float32)
+        seen[np.arange(300), types] += 6  # each type has a sign of its own
+        model = mock.Mock(head=torch.nn.Linear(8, 3))
+        train_siglip.teach(model, seen, types, np.ones(300))
+        with torch.no_grad():
+            guesses = model.head(torch.from_numpy(seen)).argmax(1).numpy()
+        self.assertGreater((guesses == types).mean(), 0.9)
+
     def test_pages_that_look_or_read_alike_stay_together(self):
         with tempfile.TemporaryDirectory() as folder:
             paths = []

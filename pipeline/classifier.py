@@ -34,8 +34,9 @@ class DocumentClassifier:
 
     Uses fine-tuned RoBERTa to classify documents into categories such as
     invoice, email, resume, memo, etc. When config.yaml names a second model,
-    both read the document and their scores are averaged. A small model also looks
-    at the page itself, if the document is an old scan.
+    both read the document and their scores are averaged. If the document is a scan or
+    a photo, two more models look at the page itself: a small one that only knows old
+    scans, and SigLIP, which knows all kinds of pages.
     """
 
     def __init__(self, model_path: Optional[str] = None):
@@ -68,11 +69,17 @@ class DocumentClassifier:
         self.meaning_path = None if model_path else _config["model"].get("other_languages_path")
         self._meaning = None
 
-        # The model that looks at the page. It only helps the others.
-        self.look = None
-        look_path = None if model_path else _config["model"].get("look_path")
-        if self.is_loaded and look_path:
-            self._load_look(os.path.join(root, look_path))
+        # The models that look at the page. They only help the others.
+        self.look = self.siglip = None
+        if self.is_loaded and not model_path:
+            if _config["model"].get("look_path"):
+                from .look import LookClassifier
+
+                self.look = self._load_eyes(LookClassifier, os.path.join(root, _config["model"]["look_path"]))
+            if _config["model"].get("siglip_path"):
+                from .siglip import SiglipClassifier
+
+                self.siglip = self._load_eyes(SiglipClassifier, os.path.join(root, _config["model"]["siglip_path"]))
 
     def _load_model(self):
         """Load every model that is present. One is enough to work."""
@@ -111,22 +118,22 @@ class DocumentClassifier:
         scores = self._meaning.scores(text)
         return {name: scores.get(name, 0.0) for name in self.label_map}
 
-    def _load_look(self, path: str):
-        """Load the model that looks at the page, if it is there and knows the same types."""
+    def _load_eyes(self, kind, path: str):
+        """Load a model that looks at the page. None if it isn't there or knows other types."""
         if not os.path.exists(os.path.join(path, "model.safetensors")):
-            return
+            return None
         try:
-            from .look import LookClassifier
-
-            look = LookClassifier(path)
+            with open(os.path.join(path, "label_map.yaml"), encoding="utf-8") as f:
+                known = yaml.safe_load(f)
+            if set(known) != set(self.label_map):
+                logger.warning(f"The model in {path} knows different document types, so it is not used.")
+                return None
+            loaded = kind(path)
         except Exception as e:
             logger.error(f"Failed to load the page model from {path}: {e}")
-            return
-        if set(look.label_map) != set(self.label_map):
-            logger.warning(f"The model in {path} knows different document types, so it is not used.")
-            return
-        self.look = look
+            return None
         self.model_paths = [*self.model_paths, path]
+        return loaded
 
     def _load_one(self, path: str):
         """Load the tokenizer, model and label names from one folder."""
@@ -186,7 +193,7 @@ class DocumentClassifier:
         return scores
 
     def _by_words_and_look(self, text: str, page, metadata: Optional[dict], is_english: bool) -> Dict[str, float]:
-        """The scores of the text models, together with the look of an old scan."""
+        """The scores of the text models, together with what the page looks like."""
         is_old_scan = page is not None and self.look is not None and self.look.knows(page)
         if page is not None and self.look and (not is_english or len(text.strip()) <= 10):
             looks = self.look.scores(page)  # the words don't help
@@ -200,6 +207,8 @@ class DocumentClassifier:
             is_guess = not is_english
         if is_guess:
             scores = {name: score / 2 + 0.5 / len(scores) for name, score in scores.items()}
+        if page is not None and self.siglip and is_english:  # not tested with other languages
+            scores = self.siglip.mix(scores, self.siglip.scores(page))
         return scores
 
     def predict_with_scores(self, text: str, page=None, metadata: Optional[dict] = None) -> Dict[str, float]:
