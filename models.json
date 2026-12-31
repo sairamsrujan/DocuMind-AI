@@ -1,19 +1,26 @@
 {
-  "address": "https://github.com/sairamsrujan/DocuMind-AI/releases/download/models-v1",
+  "address": "https://github.com/sairamsrujan/DocuMind-AI/releases/download/models-v2",
   "models": [
     {
-      "name": "modern",
+      "name": "modern_clean",
       "main": "model.safetensors",
-      "file": "modern.zip",
-      "bytes": 232353075,
-      "sha256": "017470aae7bbc4fb0d859770d9b0c3568357f1b5dfa38e752953a729e42609be"
+      "file": "modern_clean.zip",
+      "bytes": 232355925,
+      "sha256": "629fcc19ae408d4f38c5e4aed51c3f9bbfd92cd18b7a605ac572422083d81d72"
     },
     {
-      "name": "look",
+      "name": "look_clean",
       "main": "model.safetensors",
-      "file": "look.zip",
-      "bytes": 41005859,
-      "sha256": "22ef64da6ed09eb2a6101801b6dbafaf89e7ea1ca81de9c410d8a7e880c44dc5"
+      "file": "look_clean.zip",
+      "bytes": 41011344,
+      "sha256": "c62272b56cb87499929103f2566325e80724e332f9ab85af6e7b25969aea3d40"
+    },
+    {
+      "name": "siglip",
+      "main": "model.safetensors",
+      "file": "siglip.zip",
+      "bytes": 173650697,
+      "sha256": "c36937c99cc0e2d75968ce1a16d93a037f196623950c196a8069a1138df9ba97"
     },
     {
       "name": "meaning",

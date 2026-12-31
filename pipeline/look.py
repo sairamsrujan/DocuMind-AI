@@ -28,13 +28,18 @@ _MEAN = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
 _STD = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
 
 
-def shrink(img: Image.Image) -> Image.Image:
-    """Make the small grey copy of a page that the model learns from."""
+def same_sharpness(img: Image.Image) -> Image.Image:
+    """A grey copy of a page, not sharper than the training pages."""
     img = img.convert("L")
     if img.height > _SAME_SHARPNESS:
         width = max(1, round(img.width * _SAME_SHARPNESS / img.height))
         img = img.resize((width, _SAME_SHARPNESS), Image.BOX)
-    return img.resize(_STORED, Image.BILINEAR)
+    return img
+
+
+def shrink(img: Image.Image) -> Image.Image:
+    """Make the small grey copy of a page that the model learns from."""
+    return same_sharpness(img).resize(_STORED, Image.BILINEAR)
 
 
 def _has_dust(grey: Image.Image) -> bool:
@@ -131,15 +136,22 @@ class LookClassifier:
         with open(os.path.join(path, "label_map.yaml"), encoding="utf-8") as f:
             self.label_map = yaml.safe_load(f)
         self.names = {number: name for name, number in self.label_map.items()}
-        self.size = config["height"], config["width"]
         self.weights = config["words_weight"], config["look_weight"]
-        self.model = PageModel(Dinov2Model(Dinov2Config(**config["body"])), len(self.names))
+        self.model = self._build(config)
         weights = load_file(os.path.join(path, "model.safetensors"))
         self.model.load_state_dict({name: value.float() for name, value in weights.items()})
         self.model.eval()
 
+    def _build(self, config: dict) -> torch.nn.Module:
+        """The model as config.json describes it, before its numbers are loaded."""
+        self.size = config["height"], config["width"]
+        return PageModel(Dinov2Model(Dinov2Config(**config["body"])), len(self.names))
+
+    def _logits(self, page: Image.Image) -> torch.Tensor:
+        return self.model(prepare(torch.from_numpy(np.array(shrink(page)))[None], *self.size))
+
     def mix(self, words: Dict[str, float], looks: Dict[str, float]) -> Dict[str, float]:
-        """Combine the scores of the text models with those of the look."""
+        """Combine the scores of the other models with those of this one."""
         names = list(words)
         both = mix(torch.tensor([words[n] for n in names]), torch.tensor([looks[n] for n in names]), self.weights)
         return dict(zip(names, both.tolist()))
@@ -148,7 +160,6 @@ class LookClassifier:
 
     def scores(self, page: Image.Image) -> Dict[str, float]:
         """How likely each type is for a page, from 0 to 1."""
-        pixels = torch.from_numpy(np.array(shrink(page)))[None]
         with torch.no_grad():
-            found = torch.softmax(self.model(prepare(pixels, *self.size)), -1)[0]
+            found = torch.softmax(self._logits(page), -1)[0]
         return {self.names[i]: score for i, score in enumerate(found.tolist())}

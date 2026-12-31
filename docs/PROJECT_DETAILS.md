@@ -157,9 +157,10 @@ The training corpus is compiled from two benchmark document datasets:
 ```yaml
 # Model Configuration
 model:
-  classifier_path: "models/modern"
+  classifier_path: "models/modern_clean"
   second_classifier_path: ""  # Optional, scores are averaged
-  look_path: "models/look"    # Optional, looks at scans and photos
+  look_path: "models/look_clean"  # Optional, looks at old scans
+  siglip_path: "models/siglip"    # Optional, looks at every kind of scan and photo
   max_length: 512             # Token sequence length
   batch_size: 8               # Documents per training step
 
@@ -399,7 +400,7 @@ pip install -r requirements.txt
 ## 9. Performance Metrics & Benchmarks
 
 ### 9.1 Classification Performance
-- **Accuracy**: 94.2% ± 2.5% on 501 unseen modern pages of 12 types, and 89.1% ± 1.7% on 1,445 unseen old scans of all 15 types, with one text model and a small picture model (72.4% on the old scans with the first model).
+- **Accuracy**: 96.6% ± 2.0% on 501 unseen modern pages of 12 types, and 93.7% ± 1.4% on 1,342 unseen old scans of all 15 types with corrected labels, with one text model and two picture models. With the original labels, about a tenth of which are wrong, the old scans score 87.1% (72.4% with the first model).
 - **Inference Time**: 0.4–0.8 seconds per document page on modern CPU.
 - **RAM Footprint**: ~2.5 GB with loaded model weights.
 
@@ -415,6 +416,6 @@ pip install -r requirements.txt
 
 - **Project Type**: Enterprise Offline Document Intelligence System
 - **Core Stack**: PyTorch, Hugging Face Transformers, Streamlit, FAISS, Ollama, Tesseract OCR
-- **Dataset Acknowledgments**: RVL-CDIP & Tobacco3482 Benchmark Datasets
+- **Dataset Acknowledgments**: RVL-CDIP & Tobacco3482 Benchmark Datasets, with the corrected labels of Larson and Leach (2026, CC BY 4.0)
 
 *Document Version: 2.0 (Updated August 2026)*

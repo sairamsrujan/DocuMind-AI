@@ -71,12 +71,13 @@ All of them allow open-source and business use:
 | Model | Licence |
 |---|---|
 | `roberta-base` | MIT |
-| `facebook/dinov2-small`, `all-MiniLM-L6-v2`, `Qwen2 1.5B`, `Qwen2.5 7B` | Apache 2.0 |
+| `facebook/dinov2-small`, `google/siglip2-base-patch16-512`, `all-MiniLM-L6-v2`, `Qwen2 1.5B`, `Qwen2.5 7B` | Apache 2.0 |
 | `Qwen3-Embedding-0.6B` (optional, for Hindi and Telugu), `Qwen3-VL 4B` (optional, for bad scans) | Apache 2.0 |
 
-**DocuMind's own models** (`models.json`) can be downloaded for free under the MIT licence of this project. They learned from:
+**DocuMind's own models** (`models.json`) can be downloaded for free. What was added here is under the MIT licence of this project, and the models they are built on keep the licences above. They learned from:
 
 - RVL-CDIP and Tobacco3482: old scans from the [Industry Documents Library](https://www.industrydocuments.ucsf.edu/), which shares them for research and teaching as fair use. Neither collection has a clear licence of its own.
+- the [corrected labels](https://huggingface.co/datasets/stefan-hf/rvlcdip-label-fixes) of RVL-CDIP by Larson and Leach (2026), CC BY 4.0
 - 252 pages of [RVL-CDIP-N](https://huggingface.co/datasets/jordyvl/RVL-CDIP-N) by Larson and others (2022), CC BY 3.0
 - practice documents written by Qwen2.5 7B
 
@@ -105,7 +106,7 @@ To ask questions about documents, also install [Ollama](https://ollama.com/downl
 |---|---|---|
 | 8 GB of memory | light | `ollama pull qwen2:1.5b` (1 GB) |
 | 16 GB or more | better | `ollama pull qwen2.5:7b` (4.7 GB) |
-| 16 GB or more, with many bad scans of invoices | better | also `ollama pull qwen3-vl:4b-instruct` (3.3 GB) |
+| 16 GB or more, with many bad scans | better | also `ollama pull qwen3-vl:4b-instruct` (3.3 GB) |
 
 DocuMind chooses the mode by itself. You can change it in `config.yaml`.
 
@@ -197,12 +198,14 @@ DocuMind-AI/
 │   └── rag.py                # RAG pipeline (FAISS + Ollama)
 ├── train/train_classifier.py # Trains the models that read the words
 ├── train/train_look.py       # Trains the model that looks at the page
+├── train/train_siglip.py     # Teaches our document types to SigLIP 2
 ├── train/make_modern.py      # Writes modern practice documents
 ├── train/train_modern.py     # Teaches modern documents to a trained model
 ├── train/train_meaning.py    # Trains the types for Hindi, Telugu and other languages
 ├── install.sh, start.sh      # Set up and open DocuMind
-├── models/look/              # Optional page model, see Configuration
-├── models/modern/            # The text model that sorts documents
+├── models/siglip/            # Optional stronger page model, see Configuration
+├── models/look_clean/        # Optional page model, see Configuration
+├── models/modern_clean/      # The text model that sorts documents
 ├── models/meaning/           # Sorts Hindi, Telugu and other languages
 ├── DATASETS/                 # Training data (user-provided)
 ├── test_samples/             # Test PDFs organized by category
@@ -220,9 +223,10 @@ Edit `config.yaml` to customize:
 - Tesseract OCR path
 - Model parameters (max token length, batch size)
 - `second_classifier_path`: a second trained model, if you have one. In better mode, both read each document and their scores are averaged
-- `look_path`: a small model that looks at the page itself, for scans and photos. It adds the most accuracy and needs only about 0.1 GB
+- `look_path`: a small model that looks at the page itself, for old scans. It needs only about 0.1 GB
+- `siglip_path`: SigLIP 2, a stronger model that looks at the page, for every kind of scan and photo. It needs about 0.5 GB of memory and 0.2 to 0.3 seconds a page
 - `llm_model`: the model that writes the answers. `auto` picks the best one that fits your computer
-- `vision`: a model that can see. It looks for the total of a scanned invoice when nothing else found it
+- `vision`: a model that can see. It looks for the total of a scanned invoice when nothing else found it. On the website, it can also take a second look at a scan when the app is unsure of its type
 - `embedding_model`: the search model. Another one finds Hindi and Telugu pages much better, but is slower
 - `review_threshold`: below this confidence, the user is asked to check the document type
 - RAG settings (chunk size, top-K, LLM model)
@@ -263,8 +267,8 @@ Callers then send it in the `X-API-Key` header. The upload size limit is in `con
 
 | Metric | Value |
 |--------|-------|
-| Sorting real modern pages | **94.2%** ± 2.5% (501 unseen pages of 12 types). It asks you to check 16% of them, and is right 98% of the time when it doesn't ask |
-| Sorting old scans | **89.1%** ± 1.7% (1,445 unseen pages of all 15 types) |
+| Sorting real modern pages | **96.6%** ± 2.0% (501 unseen pages of 12 types). It asks you to check 6% of them, and is right 99.6% of the time when it doesn't ask |
+| Sorting old scans | **93.7%** ± 1.4% with corrected labels (1,342 unseen pages of all 15 types), or 87.1% ± 1.8% with the original labels, about a tenth of which are wrong (1,445 pages) |
 | Sorting Hindi and Telugu scans | 27 of 30 and 23 of 30 short, made-up documents. Needs an optional model |
 | Entity Extraction | Sub-second |
 | Q&A Response Time | 2–10 seconds |
@@ -296,7 +300,11 @@ To see how well DocuMind sorts **your own documents**, put them in folders named
 python -m evaluation.evaluate_own ~/Documents/my_test
 ```
 
-Nothing leaves your computer. The rest of this section is about the old scans. Every score is added to `evaluation/results.csv`. The first run reads the images with OCR and takes several minutes. This needs the images in `DATASETS/`.
+Nothing leaves your computer. The rest of this section is about the old scans.
+
+About one in ten labels of the old scans is wrong, so their score is given twice: with the old and with the right labels. The right ones are in `evaluation/label_fixes.csv`. They come from [rvlcdip-label-fixes](https://huggingface.co/datasets/stefan-hf/rvlcdip-label-fixes) by Larson and Leach (2026, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), cut down to the pages and types used here.
+
+Every score is added to `evaluation/results.csv`. The first run reads the images with OCR and takes several minutes. This needs the images in `DATASETS/`.
 
 ---
 

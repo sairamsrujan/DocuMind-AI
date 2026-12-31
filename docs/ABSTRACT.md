@@ -12,7 +12,7 @@ The system integrates three core capabilities:
 
 3. **Retrieval-Augmented Generation (RAG) Q&A** combining sentence-transformer embeddings (all-MiniLM-L6-v2), FAISS vector indexing, and a locally-hosted Qwen2:1.5b language model via Ollama to enable natural language question answering over document content.
 
-The system achieves 94.2% classification accuracy on 501 unseen modern pages of 12 types and 89.1% on 1,445 unseen old scans of all 15 types, by combining a fine-tuned RoBERTa model, which reads the words, with a small DINOv2 model, which looks at the page, sub-second entity extraction, and 2-5 second question answering response times, all running on an Intel i5 CPU with 8GB RAM. The Streamlit-based web interface provides an intuitive user experience for document upload, classification visualization, entity display, and interactive Q&A.
+The system achieves 96.6% classification accuracy on 501 unseen modern pages of 12 types and 93.7% on 1,342 unseen old scans of all 15 types with corrected labels, by combining a fine-tuned RoBERTa model, which reads the words, with two models that look at the page, SigLIP 2 and a small DINOv2 model, sub-second entity extraction, and 2-5 second question answering response times, all running on an Intel i5 CPU with 8GB RAM. The Streamlit-based web interface provides an intuitive user experience for document upload, classification visualization, entity display, and interactive Q&A.
 
 ## Keywords
 

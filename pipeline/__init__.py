@@ -9,8 +9,9 @@ DocuMind AI Pipeline Modules
 - mac_reader: The text reader built into macOS (Tesseract is used on other computers)
 - folder: One line about every document in a folder, as a CSV file
 - library: Questions about all documents of a folder
-- look, meaning: The page's look, and documents in Hindi, Telugu and other languages
-- vision: Asks a model that can see for what was missed on an invoice
+- look, siglip: Models that look at the page of a scan or photo
+- meaning: Documents in Hindi, Telugu and other languages
+- vision: Asks a model that can see for what was missed on an invoice, or for a second look at the type
 - rag: RAG pipeline (embeddings, FAISS, LLM)
 """
 

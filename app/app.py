@@ -15,9 +15,10 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-from pipeline import budget as budgets, invoice as invoices
+from pipeline import budget as budgets, invoice as invoices, vision
 from pipeline.parser import first_page_picture, parse_uploaded_file, scanned_pages
 from pipeline.classifier import DocumentClassifier
+from pipeline.computer import settings
 from pipeline.extractor import EntityExtractor
 from pipeline.highlight import budget_marks, invoice_marks, mark_file
 from pipeline.library import Library
@@ -490,6 +491,29 @@ def pretty_type(name: str) -> str:
     return name.replace("_", " ").title()
 
 
+def render_second_look(result: dict):
+    """On request, show what a model that can see says about an unsure scan. The user still decides."""
+    if "second_look" not in result:
+        page = first_page_picture(*(st.session_state.document_file or (None, "")))
+        if page is None or not vision.is_ready(settings()):
+            return
+        if not st.button("👀 Take a second look", help="Another model on this computer looks at the page. It takes about 10 seconds."):
+            return
+        with st.spinner("👀 Looking at the page..."):
+            result["second_look"] = vision.guess_type(page, settings())
+        st.rerun()  # shows the answer in place of the button
+
+    other = result["second_look"]
+    if not other:
+        st.info("The second look gave no answer.")
+    elif other == result["class"]:
+        st.info(f"👀 The second look also says **{pretty_type(other)}**. "
+                "When both agree, they are right about 8 times in 10.")
+    else:
+        st.info(f"👀 The second look says **{pretty_type(other)}**. "
+                "The right type is usually one of these two, so please compare them.")
+
+
 def render_type_check(result: dict):
     """Let the user confirm or change the document type."""
     if result["confirmed"]:
@@ -499,6 +523,7 @@ def render_type_check(result: dict):
             f"🤔 I'm not sure about this one. My best guess is "
             f"**{pretty_type(result['class'])}**. Please check the type below."
         )
+        render_second_look(result)
         box = st.container()
 
     with box:

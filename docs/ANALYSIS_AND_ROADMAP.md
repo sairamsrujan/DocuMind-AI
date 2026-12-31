@@ -41,8 +41,12 @@ Three ways to use it: the Streamlit website (`app/app.py`), the terminal menu (`
 
 | Test | Accuracy |
 |---|---|
-| **Locked exam of real modern pages: 501 unseen pages of 12 types (29 December 2026, in use now)** | **94.2%** (95% range: 92% to 97%) |
-| **Locked test set of old scans: 1,445 unseen images of 15 types (29 December 2026, in use now)** | **89.1%** (95% range: 87% to 91%) |
+| **Locked exam of real modern pages: 501 unseen pages of 12 types (with SigLIP 2, 31 December 2026, in use now)** | **96.6%** (95% range: 95% to 99%) |
+| **Locked test set of old scans with corrected labels: 1,342 unseen images of 15 types (with SigLIP 2, 31 December 2026, in use now)** | **93.7%** (95% range: 92% to 95%) |
+| Same models, all 1,445 images with the original labels | 87.1% (95% range: 85% to 89%) |
+| Without SigLIP 2: modern pages, old scans with corrected labels, old scans with the original ones | 94.1%, 92.4%, 85.9% |
+| Models of 29 December 2026, real modern pages | 94.2% (95% range: 92% to 97%) |
+| Models of 29 December 2026, old scans with the original labels (90.7% with the corrected ones) | 89.1% (95% range: 87% to 91%) |
 | Same test set, first and third text model with the look (28 December 2026) | 89.9% (95% range: 88% to 91%) |
 | Same test set, first and third model together, words only (28 December 2026) | 82.2% (95% range: 80% to 84%) |
 | Same test set, first and second model together (27 December 2026) | 77.9% (95% range: 76% to 80%) |
@@ -60,7 +64,7 @@ How the 600-image check was done: I rebuilt the training script's pool (seed 42,
 
 Earlier documents for this project quote figures from 76% up to 95.6%. Some of them came from small tests of 30 to 45 documents, run at different times, so they can't be compared with each other or with the result above.
 
-The project now uses two figures: **94.2%** on real modern pages and **89.1%** on old scans, both on locked test sets. Those pages are never used for training, and anyone with the two datasets can repeat the tests with one command each.
+The project now uses two figures: **96.6%** on real modern pages and **93.7%** on old scans with corrected labels, both on locked test sets. Those pages are never used for training, and anyone with the two datasets can repeat the tests with one command each.
 
 **What looking at the page added (28 December 2026)**
 
@@ -117,6 +121,72 @@ Together with the look, this one model turned out as good as all three text mode
 - The four real files from the college project are now all right (0 before). They begin with a title page. That problem was found with these same files, so this is not a fully fair test. The practice documents were made without copying anything from them.
 - The app asks much less often about modern documents, and is wrong slightly more often when it does not ask (98.1%, 99.4% before).
 - In the private folder it was sure but wrong 3 times: a handwritten thank-you letter, slides of a start-up, and a data sheet for concrete.
+
+**Corrected labels (31 December 2026)**
+
+About one in ten labels of RVL-CDIP is wrong. Larson and Leach checked them by hand and published the corrections (2026, licence CC BY 4.0). `evaluation/label_fixes.csv` lists the 4,583 of our pages that change: 1,049 get another type, and the rest have no single clear type and are left out. Budgets and invoices were mixed up most often. The images and the locked lists stay as they are, so every old scan score now comes twice: with the old and with the right labels.
+
+Both models were then trained again with the right labels: the look from the start (4 rounds), the text model for 3 more rounds. The rule was fixed before the exam: the app only changes if the new pair is better on the modern exam and not worse on old scans.
+
+| Whole app, locked pages | Models of 29 December | Trained on right labels | Pages better / worse |
+|---|---|---|---|
+| Real modern pages (501) | **94.2%** ± 2.5% | 94.1% ± 2.5% | 3 / 4 |
+| ... asks the user | 15.6% | **9.4%** | |
+| ... right when it does not ask | **98.1%** (8 wrong) | 97.6% (11 wrong) | |
+| Old scans, right labels (1,342) | 90.7% ± 1.6% | **92.4%** ± 1.5% | 49 / 28 |
+| ... asks the user | 22.1% | **16.2%** | |
+| ... right when it does not ask | 96.9% | **97.9%** | |
+| Old scans, old labels (1,445) | **89.1%** ± 1.7% | 85.9% ± 1.8% | 26 / 77 |
+| Private folder of modern files (79) | **71 right**, 3 sure but wrong | 70 right, 1 sure but wrong | 1 / 2 |
+| Sample PDFs in `tests/test_samples` (45) | 40 right, 2 sure but wrong | **43 right**, 0 sure but wrong | |
+
+- **By that rule, the new pair did not win.** On modern pages the two pairs are equally good. The app was switched to it anyway, on 31 December 2026, as a decision made after seeing the scores: the rule had not considered how often the app asks, and the new pair asks much less at the same accuracy. So read it as "as accurate on modern pages, and fewer questions", not as more accurate.
+- The new pair is better on old scans (a difference this large would be chance about 1 time in 45), and it asks less often everywhere. On modern pages it is also sure but wrong slightly more often.
+- It looks worse with the old labels because it no longer copies their mistakes, such as invoices filed under `budget`.
+- On the practice pages the new pair was slightly behind on modern pages (92.6% against 95.0%, 1 better and 6 worse of 249). Averaging the weights of the old and new models gave no clear gain either.
+- The study behind the corrections found a much larger gain on modern pages, but for models that had never learned from modern pages. Ours had already learned from 252.
+
+**Better eyes: SigLIP 2 (31 December 2026)**
+
+SigLIP 2 is a picture model by Google (`google/siglip2-base-patch16-512`, licence Apache 2.0). Only its picture half is needed: 374 MB as it comes, 187 MB as it is stored here. It stays as it is. A single small layer on top learned our types from 7,200 old scans with corrected labels and the 252 modern "learn" pages, each counted ten times. Its scores are then mixed with those of the whole app, with two weights chosen on the practice pages.
+
+| | Without SigLIP 2 | With SigLIP 2 | Pages better / worse |
+|---|---|---|---|
+| Modern practice pages (249) | 92.6% | 96.4% | 8 / 0 |
+| Old practice scans, right labels (1,300) | 92.1% | 93.8% | 28 / 12 |
+| **Real modern pages, locked exam (501)** | 94.1% ± 2.5% | **96.6%** ± 2.0% | 14 / 0 |
+| ... asks the user | 9.4% | **5.8%** | |
+| ... right when it does not ask | 97.6% (11 wrong) | **99.6%** (2 wrong) | |
+| **Old scans, right labels, locked test (1,342)** | 92.4% ± 1.5% | **93.7%** ± 1.4% | 32 / 14 |
+| ... asks the user | 16.2% | 16.5% | |
+| ... right when it does not ask | 97.9% (24 wrong) | **99.0%** (11 wrong) | |
+| Old scans, old labels (1,445) | 85.9% | 87.1% | 38 / 20 |
+| Private folder of modern files (79), after building it in | 70 right | **73 right** | 3 / 0 |
+
+- The setup and the rule were fixed before the exam, and it was scored once, before it was built into the app (`pipeline/siglip.py`). The app then gave the same type on all 683 practice pages compared, so the scores hold for it too.
+- **What it costs**, measured on an Apple M4: 0.33 seconds to sort a page instead of 0.11, one more second to start, and 0.55 GB more memory (1.2 GB for all sorting models). With 2 processor cores, a page takes about 0.4 seconds. Reading the text of a scan takes longer, about 1.5 seconds. Leaving `siglip_path` empty in `config.yaml` turns it off.
+- **The modern example pages matter.** SigLIP alone, taught only with old scans, got 224 of 249 modern practice pages (with 1,920 scans), and about 244 with the 252 modern pages added. They come from the same collection as the exam, so other modern documents may gain less.
+- **Photos:** the modern practice pages were turned into made-up phone photos (tilted, shadow, blur, dark table) and grey scans. Compared with the words alone, SigLIP still made 10 and 12 pages better and none worse. The words were read from the clean pages, so real photos will be harder.
+- It needs a picture of the page. Digital PDFs, Word files and emails have none, so nothing changes for them.
+- **Drawing the first page of digital PDFs was tested and dropped.** With macOS's own preview tool and the same weights, the 45 sample PDFs went from 43 right to 40, and the 34 digital PDFs of the private folder from 31 to 30. The app also asked more often (17 instead of 8, and 9 instead of 6). The words of a digital PDF are exact, so the picture adds little. Nearly all of these files are made up, and the samples share one plain layout, so it is worth another test once there are real PDFs with known types. The tool for it would be pypdfium2 (about 4 MB, BSD and Apache 2.0). PyMuPDF is no choice, because of its AGPL licence.
+- Not tested: real phone photos, and Hindi and Telugu pages, where it is not used. Speed and memory were not measured on an 8 GB computer.
+
+**A second opinion on unsure pages (31 December 2026)**
+
+The idea: when the app is unsure, a second model on the same computer guesses the type too, and if both agree, the user is not asked. In a first test with the older models, both agreed on 23 pages and all 23 were right. With the models in use now, it did not hold up. Of the practice pages, 197 are unsure (22 modern ones and 175 old scans):
+
+| | Right of 197 | Agrees with the app | Right when both agree |
+|---|---|---|---|
+| The app alone | 126 | | |
+| Qwen3-VL 4B, looking at the page | 99 | 82 | 67 (82%) |
+| Qwen2.5 7B, reading the text | 66 | 59 | 47 (80%) |
+
+- **So agreeing is not enough to stop asking.** One in five of those pages would be wrong without the user knowing. Models that ask less leave only the hard pages.
+- Weighing the probabilities of both was tried too. It would save about one question in five, but only 84% of those answers were right, and the app promises at least 90%.
+- On pages without help from the page-look model, Qwen3-VL was right more often (16 of 23, the app 9). But on the 10 modern ones, mixing the two gave no gain, and 23 pages are too few to build a rule on.
+- **What was built instead is a hint.** The website offers "Take a second look" on an unsure scan (better mode, with Qwen3-VL installed, about 8 seconds). The user still decides. When the two models disagree, one of them was right on 91 of 115 pages, and on all 12 modern ones.
+- The locked exam was not used for this.
+- Measured again after SigLIP 2 was built in, on 171 unsure pages: the app was right on 113, Qwen3-VL on 79, and when both agreed on 58 of 74 (78%). So it stays a hint.
 
 **Clues from the file itself (`pipeline/clues.py`).** A document of four or more pages is also read from about a third and two thirds on, and the opinions are averaged. A PDF whose pages are nearly all wide, with few words, is a set of slides. An `.eml` file is an email.
 
@@ -522,7 +592,7 @@ In this order, measuring after each step:
 
 **Done when:** at least 90% on the locked English test set. On 28 December 2026 it reached 89.9%, give or take 1.6%. That is as good as there for old scans. Version 1.0 also needed a test set of modern documents. Done on 29 December 2026: 94.2% on 501 real modern pages. They have no reports, slides or advertisements, so those still need real test documents.
 
-One caution: some labels are wrong, so no model can reach 100%. Published research estimates about 8% wrong labels in the RVL-CDIP test set. In 60 of our test images checked by eye, at least 3 were clearly wrong, such as a hotel invoice filed under `budget`. So 90% here is close to the best possible. If the labels are ever corrected, that makes a new test set, and every model must be scored again on it.
+One caution: some labels are wrong, so no model can reach 100%. Published research estimates about 8% wrong labels in the RVL-CDIP test set. In 60 of our test images checked by eye, at least 3 were clearly wrong, such as a hotel invoice filed under `budget`. So 90% here is close to the best possible. On 31 December 2026 the labels were corrected from a published list. With the right labels, the same models score 90.7% on 1,342 of these pages.
 
 ### Phase 3: Improve extraction
 Why it is needed: the rules work on clean documents, but often fail on old scans. Started on 27 December 2026 with invoices and budgets, one file per type (results in section 4). On a Mac, the app now also uses the text reader built into macOS.
@@ -561,6 +631,6 @@ Accounts, per-user storage, an audit log, and one paying group of users to focus
 ## 8. Sources
 
 - Text-only and layout results on RVL-CDIP: [StructuralLM](https://arxiv.org/pdf/2105.11210), [LayoutLM](https://arxiv.org/pdf/1912.13318), [VLCDoC](https://arxiv.org/pdf/2205.12029)
-- Label errors in RVL-CDIP: [Larson et al., 2023](https://arxiv.org/html/2306.12550v1)
+- Label errors in RVL-CDIP: [Larson et al., 2023](https://arxiv.org/html/2306.12550v1), [Larson and Leach, 2026](https://arxiv.org/html/2610.32126v1), [corrected labels](https://huggingface.co/datasets/stefan-hf/rvlcdip-label-fixes) (CC BY 4.0)
 - LiLT: [paper](https://arxiv.org/pdf/2202.13669), [model and MIT licence](https://huggingface.co/SCUT-DLVCLab/lilt-roberta-en-base)
 - LayoutLMv3 licence: [Hugging Face](https://huggingface.co/microsoft/layoutlmv3-base/commits/main/README.md)

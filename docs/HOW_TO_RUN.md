@@ -126,7 +126,7 @@ ollama pull qwen2:1.5b
 # Better mode
 ollama pull qwen2.5:7b
 
-# Better mode, optional: finds totals on bad scans of invoices
+# Better mode, optional: finds totals on bad scans of invoices, and takes a second look at unsure types
 ollama pull qwen3-vl:4b-instruct
 ```
 
@@ -229,6 +229,19 @@ python train/make_modern.py                      # writes practice documents, ne
 python train/train_modern.py --start models/classifier --out models/modern
 ```
 
+The models in use were then made with the corrected labels of the old scans (`evaluation/labels.py`), which training now always uses. This took about 4 hours on a Mac with an M4 chip:
+
+```bash
+python train/train_look.py --out models/look_clean
+python train/train_modern.py --start models/modern --out models/modern_clean --rounds 3 --old-each 400 --repeat 2
+```
+
+The last model, SigLIP 2, looks at the page. Only one small layer is trained, which takes about 30 minutes. The first run downloads 1.5 GB:
+
+```bash
+python train/train_siglip.py --out models/siglip
+```
+
 The app uses the model that `classifier_path` in `config.yaml` names.
 
 ---
@@ -244,7 +257,7 @@ tesseract:
 
 # Model settings
 model:
-  classifier_path: "models/modern"
+  classifier_path: "models/modern_clean"
   max_length: 512
   batch_size: 8
 
