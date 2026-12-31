@@ -40,6 +40,8 @@ from pipeline.rag import RAGPipeline
 from train import pack_models
 
 SAMPLES = PROJECT_ROOT / "tests" / "test_samples"
+# Seconds before a page of the website counts as stuck. GitHub's computers are slow at reading scans.
+PATIENCE = 120
 HAS_TESSERACT = bool(
     shutil.which("tesseract") or Path("/opt/homebrew/bin/tesseract").exists()
 )
@@ -277,7 +279,7 @@ class SeparateUsersTests(unittest.TestCase):
             is_loaded = False
 
         def visitor(text):
-            page = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=30)
+            page = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=PATIENCE)
             page.session_state["document_text"] = text
             page.session_state["document_metadata"] = {"filename": "doc.pdf", "format": "pdf"}
             return page.run()
@@ -1041,7 +1043,7 @@ class WebsiteTypeCheckTests(unittest.TestCase):
         st.cache_resource.clear()
         self.addCleanup(st.cache_resource.clear)
 
-        page = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=30)
+        page = AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=PATIENCE)
         page.session_state["document_text"] = INVOICE_TEXT
         page.session_state["document_metadata"] = {"filename": "a.pdf", "format": "pdf"}
         return page.run()
@@ -1414,7 +1416,7 @@ class WebsiteFolderTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
         st.cache_resource.clear()
         self.addCleanup(st.cache_resource.clear)
-        return AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=30).run()
+        return AppTest.from_file(str(PROJECT_ROOT / "app" / "app.py"), default_timeout=PATIENCE).run()
 
     def fill(self, page, label, value, button):
         next(box for box in page.text_input if box.label == label).set_value(value)
