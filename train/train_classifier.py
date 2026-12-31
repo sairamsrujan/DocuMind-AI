@@ -49,6 +49,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from evaluation.evaluate import read_files
+from evaluation.labels import right_type
 from evaluation.splits import files_for
 
 # Load config
@@ -210,8 +211,10 @@ def load_dataset(dataset_path: str, samples_per_category: int = 75, split: str =
             image_files = random.sample(image_files, samples_per_category)
 
         logger.info(f"  {category}: {len(image_files)} images")
-        files += image_files
-        file_labels += [label_map[category]] * len(image_files)
+        # Some pages are in the wrong folder, and some have no clear type. See evaluation/labels.py.
+        types = {file: right_type(file) for file in image_files}
+        files += [file for file in image_files if types[file] in label_map]
+        file_labels += [label_map[types[file]] for file in image_files if types[file] in label_map]
 
     for text, label in zip(read_files(files, older_is_fine=split == "train"), file_labels):
         # Nearly empty pages teach nothing, but they still count when scoring

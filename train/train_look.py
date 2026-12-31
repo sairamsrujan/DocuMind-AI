@@ -36,7 +36,8 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from evaluation.evaluate import categories, read_texts
-from evaluation.splits import files_for
+from evaluation.labels import right_type
+from evaluation.splits import DATASET_DIR, files_for
 from pipeline.look import PageModel, fit_mix, prepare, shrink
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(message)s")
@@ -70,12 +71,15 @@ def load_pages(split: str, names: list, per_type: int) -> tuple:
     """
     files, labels = [], []
     random.seed(42)
-    for number, name in enumerate(names):
+    for name in names:
         found = files_for(split, name)
         if split == "train" and len(found) > per_type:
             found = random.sample(found, per_type)
-        files += [str(file) for file in found]
-        labels += [number] * len(found)
+        # Some pages are in the wrong folder, and some have no clear type. See evaluation/labels.py.
+        for file in found:
+            if right_type(file):
+                files.append(str(file))
+                labels.append(names.index(right_type(file)))
 
     CACHE.mkdir(exist_ok=True)
     saved, listing = CACHE / f"pages-{split}.npy", CACHE / f"pages-{split}.json"
@@ -163,7 +167,8 @@ def weigh(looks: torch.Tensor, labels: np.ndarray, names: list) -> tuple:
     logger.info("Reading the practice pages with the text models. This takes several minutes ...")
     classifier = DocumentClassifier()
     classifier.look = None
-    said = [classifier.predict_with_scores(text) for _, _, text in read_texts("val")]
+    said = [classifier.predict_with_scores(text) for folder, file, text in read_texts("val")
+            if right_type(DATASET_DIR / folder / file)]
     words = torch.tensor([[scores[name] for name in names] for scores in said])
     return fit_mix(words, looks, torch.from_numpy(labels))
 

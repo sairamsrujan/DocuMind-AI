@@ -23,7 +23,7 @@ from PIL import Image
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from evaluation import evaluate_own, splits
+from evaluation import evaluate_own, labels, splits
 from evaluation.evaluate import score
 
 
@@ -64,6 +64,62 @@ class LockedSetTests(unittest.TestCase):
         for r in splits.read_splits():
             data = (splits.DATASET_DIR / r["category"] / r["file"]).read_bytes()
             self.assertEqual(hashlib.md5(data).hexdigest(), r["md5"], r["file"])
+
+
+class RightLabelsTests(unittest.TestCase):
+    """The corrected types of the old scans, in label_fixes.csv."""
+
+    def test_only_known_types_and_each_page_once(self):
+        fixes = labels._fixes()
+        with open(labels.FIXES_FILE, encoding="utf-8") as f:
+            self.assertEqual(len(fixes), sum(1 for _ in f) - 1)
+        types = {r["category"] for r in splits.read_splits()}
+        for (folder, _), right in fixes.items():
+            self.assertIn(folder, types)
+            self.assertIn(right, types | {""})
+            self.assertNotEqual(folder, right)
+
+    def test_a_changed_list_is_refused(self):
+        labels._fixes.cache_clear()
+        self.addCleanup(labels._fixes.cache_clear)
+        with tempfile.TemporaryDirectory() as folder:
+            changed = Path(folder) / "label_fixes.csv"
+            changed.write_bytes(labels.FIXES_FILE.read_bytes() + b"Email,x.tif,Memo\n")
+            with mock.patch.object(labels, "FIXES_FILE", changed), self.assertRaisesRegex(RuntimeError, "has changed"):
+                labels.right_type("Email/x.tif")
+
+    def test_right_type_of_a_page(self):
+        with mock.patch.object(labels, "_fixes", lambda: {("budget", "a.tif"): "invoice", ("budget", "b.tif"): ""}):
+            self.assertEqual(labels.right_type("DATASETS/budget/a.tif"), "invoice")
+            self.assertIsNone(labels.right_type("DATASETS/budget/b.tif"))
+            self.assertEqual(labels.right_type("DATASETS/budget/c.tif"), "budget")
+
+    def test_what_the_authors_wrote_becomes_a_type(self):
+        def record(**changes):
+            return {"label": "budget", "label_correct": True, "label_fixed": "budget", "mixed": False, **changes}
+
+        self.assertEqual(labels.judge([record()], "budget"), "budget")
+        self.assertEqual(labels.judge([record(label_correct=False, label_fixed="invoice")], "budget"), "invoice")
+        self.assertEqual(labels.judge([record(label_correct=False, label_fixed=None)], "budget"), "")
+        self.assertEqual(labels.judge([record(label_correct=False, label_fixed="file_folder")], "budget"), "")
+        self.assertEqual(labels.judge([record(label_correct=None)], "budget"), "")
+        self.assertEqual(labels.judge([record(mixed=True)], "budget"), "")
+        self.assertEqual(labels.judge([record(), record()], "budget"), "")  # the same file name twice
+        self.assertEqual(labels.judge([record(label="memo"), record()], "budget"), "budget")
+
+    def test_training_uses_the_right_types(self):
+        from train import train_classifier
+
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("budget/a.png", "budget/b.png", "budget/c.png", "invoice/d.png"):
+                (Path(folder) / name).parent.mkdir(exist_ok=True)
+                (Path(folder) / name).touch()
+            with mock.patch.object(labels, "_fixes", lambda: {("budget", "a.png"): "invoice", ("budget", "b.png"): ""}), \
+                    mock.patch.object(train_classifier, "read_files",
+                                      side_effect=lambda files, older_is_fine: [f"the text of {f.name}" for f in files]):
+                texts, numbers, types = train_classifier.load_dataset(folder, 1000)
+        found = {text[-5:]: number for text, number in zip(texts, numbers)}
+        self.assertEqual(found, {"a.png": types["invoice"], "c.png": types["budget"], "d.png": types["invoice"]})
 
 
 class TrainingTests(unittest.TestCase):

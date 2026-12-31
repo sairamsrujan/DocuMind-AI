@@ -7,6 +7,10 @@ Score the document classifier.
 It reads each image and classifies it with the same code as the app, so the
 score is what users get. Every run adds one line to evaluation/results.csv.
 
+About one in ten labels of the old scans is wrong (see evaluation/labels.py). So the
+score is given twice: with the old labels, to compare with earlier scores, and with the
+right labels, without the pages that have no single clear type.
+
 The first run reads all the images with OCR, which takes several minutes. The
 text is saved in evaluation/.cache, so later runs are much faster.
 """
@@ -24,6 +28,7 @@ from pathlib import Path
 
 from tqdm import tqdm
 
+from evaluation.labels import right_type
 from evaluation.splits import DATASET_DIR, files_for, read_splits
 
 HERE = Path(__file__).resolve().parent
@@ -180,13 +185,18 @@ def main():
     if not classifier.is_loaded:
         raise SystemExit("No trained model found. Run: python train/train_classifier.py")
 
-    rows = []
+    rows, right_rows = [], []
     for category, file, text in tqdm(read_texts(args.split), desc="Classifying"):
         page = first_page_picture((DATASET_DIR / category / file).read_bytes(), file) if classifier.look else None
         predicted, confidence = classifier.predict(text, page)
         rows.append((category, predicted, confidence))
+        if right_type(DATASET_DIR / category / file):
+            right_rows.append((right_type(DATASET_DIR / category / file), predicted, confidence))
 
+    print("\nWith the old labels:")
     report_and_save(args.split, args.name, classifier, rows)
+    print("\nWith the right labels:")
+    report_and_save(f"{args.split}-right-labels", args.name, classifier, right_rows)
 
 
 if __name__ == "__main__":
