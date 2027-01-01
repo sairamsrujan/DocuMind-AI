@@ -1,12 +1,37 @@
 # DocuMind AI: Offline Document Intelligence System
 
+[![Tests](https://github.com/sairamsrujan/DocuMind-AI/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/sairamsrujan/DocuMind-AI/actions/workflows/tests.yml)
 [![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)](https://python.org)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.2+-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org)
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.35+-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Ollama](https://img.shields.io/badge/Ollama-Local%20LLM-000000?logo=ollama)](https://ollama.ai)
 
-An end-to-end, **fully offline** document intelligence system powered by RoBERTa classification, rule-based entity extraction, and RAG-powered Q&A — all running on your local machine with zero cloud dependencies.
+**DocuMind sorts your documents, finds the important details and answers questions about them. Nothing you open leaves your computer.** It only needs the internet to get its models: during the setup, and a small search model with your first question.
+
+| On documents it had never seen | Result |
+|---|---|
+| Sorting modern documents | **96.6% right** (501 pages, 12 types). When unsure it asks you, which is 6% of the time. When it doesn't ask, it is right 99.6% of the time |
+| Sorting old, poor scans | **93.7% right** (1,342 pages, 15 types, scored with corrected labels) |
+| Answering questions | **45 of 50 right**, with the small model on short, clean documents |
+| Totals of old invoice scans | 20 of 31 right on a Mac, 13 of 31 elsewhere. Please check these yourself |
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/found_on_the_page.jpg" alt="A slanted scan of an invoice. Boxes mark the invoice number, the date and the total"><br>It marks where it found the number, the date and the total</td>
+    <td width="50%"><img src="docs/screenshots/invoice_details.png" alt="Tables with the invoice number, vendor, total, dates and four items"><br>The details and the items, checked by adding up</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/document_type.png" alt="The app names the document an invoice and is 99.7% sure"><br>The type of the document, and how sure it is</td>
+    <td><img src="docs/screenshots/question.png" alt="The question when the invoice has to be paid, with the answer and the text it comes from"><br>An answer, with the text it comes from</td>
+  </tr>
+</table>
+
+*The invoice is made up. It was turned into a slanted, noisy picture to look like a scan.*
+
+**Who it is for:** anyone with many private documents to sort, such as a small office, an accountant or a clinic. It does the first pass, and a person checks the result.
+
+**What it can't do well yet:** read amounts on poor scans reliably. Hindi and Telugu were only tried with made-up documents, and photos from a phone were not tested. More under [Performance](#-performance).
 
 ---
 
@@ -21,6 +46,7 @@ An end-to-end, **fully offline** document intelligence system powered by RoBERTa
 | **Indian Documents** | Lakhs and crores, `1-Apr-24`, GSTIN, totals in words, and Hindi scans (on a Mac without extra files) |
 | **Ask a Folder** | Answers questions from all documents of a folder, and names the file and page |
 | **REST API** | FastAPI backend for programmatic access to all pipeline features |
+| **Learns from you** | Correct a wrong type and it remembers similar documents. [Teach it types of your own](#teach-it-your-own-types), such as a rental agreement |
 | **100% Offline** | Runs entirely on local hardware — no cloud dependencies, full data privacy |
 
 ---
@@ -30,7 +56,7 @@ An end-to-end, **fully offline** document intelligence system powered by RoBERTa
 ```
   ┌──────────────────────┐     ┌────────────────────────┐
   │   Terminal CLI       │     │   Streamlit Web UI     │
-  │   python main.py     │     │   streamlit run app.py │
+  │   python main.py     │     │   bash start.sh        │
   └──────────┬───────────┘     └──────────┬─────────────┘
              │                            │
              └──────────┬─────────────────┘
@@ -56,9 +82,8 @@ An end-to-end, **fully offline** document intelligence system powered by RoBERTa
 | Component | Technology |
 |-----------|------------|
 | Classification by words | RoBERTa (`roberta-base`) fine-tuned |
-| Classification by look | DINOv2 (`facebook/dinov2-small`) fine-tuned, for scans and photos |
-| Embeddings | `sentence-transformers/all-MiniLM-L6-v2` |
-| Vector Store | FAISS (CPU) |
+| Classification by look | SigLIP 2 (`google/siglip2-base-patch16-512`) with one trained layer, for scans and photos, and DINOv2 (`facebook/dinov2-small`) fine-tuned, for old scans |
+| Search | By meaning with `all-MiniLM-L6-v2` and FAISS, and by exact words (BM25) |
 | LLM | Qwen2:1.5b via Ollama, or Qwen2.5:7b on computers with 16 GB |
 | Web UI | Streamlit |
 | REST API | FastAPI |
@@ -117,6 +142,8 @@ docker build -t documind .
 docker run -p 127.0.0.1:8501:8501 documind
 ```
 
+This way has not been tested yet.
+
 ### Step by step
 
 ```bash
@@ -134,7 +161,7 @@ python -m pipeline.get_models     # the trained models
 python train/train_classifier.py
 ```
 
-Expected duration: ~2–3 hours on CPU for 1,575 images.
+This took about 3 hours for 6,957 images on a Mac with an M4 chip.
 
 ### Run the Application
 
@@ -172,12 +199,14 @@ streamlit run app/app.py
 ```
 DocuMind-AI/
 ├── main.py                   # ★ Terminal CLI entry point (python main.py)
-├── app/app.py                # Streamlit web application (4 tabs)
+├── app/app.py                # Streamlit web application (5 tabs)
 ├── api/api.py                # FastAPI REST backend
 ├── pipeline/
 │   ├── parser.py             # PDF, EML, DOCX, image parsing + OCR (turns sideways pages)
 │   ├── classifier.py         # Document types, from the words and the look of a page
-│   ├── look.py               # The model that looks at the page
+│   ├── look.py               # The model that looks at old scans
+│   ├── siglip.py             # SigLIP 2, the model that looks at every scan and photo
+│   ├── learning.py           # Remembers your corrections and your own types
 │   ├── clues.py              # What the file itself says: slides, email files, title pages
 │   ├── meaning.py            # Types of documents in Hindi, Telugu and other languages
 │   ├── vision.py             # Asks a model that can see for a total nobody else found
@@ -208,7 +237,9 @@ DocuMind-AI/
 ├── models/modern_clean/      # The text model that sorts documents
 ├── models/meaning/           # Sorts Hindi, Telugu and other languages
 ├── DATASETS/                 # Training data (user-provided)
-├── test_samples/             # Test PDFs organized by category
+├── evaluation/               # Locked test pages, and the programs that score
+├── tests/                    # Automatic tests, and 45 made-up sample PDFs
+├── docs/                     # How to run it, the full analysis, and the plan
 ├── config.yaml               # Configuration
 └── requirements.txt          # Python dependencies
 ```
@@ -262,18 +293,30 @@ Callers then send it in the `X-API-Key` header. The upload size limit is in `con
 
 ---
 
-
-
 ## 📊 Performance
+
+The pages that test the sorting were locked away before training, and each finished version was scored on them once. So the numbers show how DocuMind does with pages it has never seen.
 
 | Metric | Value |
 |--------|-------|
 | Sorting real modern pages | **96.6%** ± 2.0% (501 unseen pages of 12 types). It asks you to check 6% of them, and is right 99.6% of the time when it doesn't ask |
 | Sorting old scans | **93.7%** ± 1.4% with corrected labels (1,342 unseen pages of all 15 types), or 87.1% ± 1.8% with the original labels, about a tenth of which are wrong (1,445 pages) |
 | Sorting Hindi and Telugu scans | 27 of 30 and 23 of 30 short, made-up documents. Needs an optional model |
-| Entity Extraction | Sub-second |
-| Q&A Response Time | 2–10 seconds |
-| Hardware | Intel i5 CPU, 8GB RAM (no GPU needed) |
+| Answering questions | 45 of 50 unseen questions about short, made-up PDFs, with the small model (Qwen2 1.5B) |
+| Totals of scanned invoices | 20 of 31 on unseen old scans with the text reader of macOS, 13 of 31 with Tesseract. The app said that the amounts add up on 39 of 230 invoices, most of them used while building it, and 38 of those totals were right |
+| Totals of scanned budgets | 8 of 14 on unseen old scans with the text reader of macOS, 7 of 14 with Tesseract |
+
+How long it takes on a MacBook with an M4 chip and 16 GB of memory:
+
+| Work | Usual time | Longest |
+|------|-----------|---------|
+| Read and sort a digital PDF of one page, and find its details (45 files) | 0.04 seconds | 0.1 seconds |
+| The same for an old scan (20 pages) | 1.3 seconds | 2.5 seconds |
+| The same for a scanned invoice, which is read several times (8 pages) | 3.3 seconds | 18 seconds |
+| Answer a question in better mode, Qwen2.5 7B (6 questions) | 2 seconds | 7 seconds, for the first one |
+| Answer a question in light mode, Qwen2 1.5B (6 questions) | 0.4 seconds | 2 seconds, for the first one |
+
+It has not been timed on a computer with 8 GB yet.
 
 Documents in languages other than English, Hindi and Telugu can't be read yet, and may get a wrong type.
 
